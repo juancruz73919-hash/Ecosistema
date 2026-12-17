@@ -1,0 +1,6 @@
+ANCHO_VENTANA = 700
+ALTO_VENTANA = 700
+
+FPS = 60
+
+TITULO = "Ecosistema"

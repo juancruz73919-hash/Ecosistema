@@ -1,4 +1,4 @@
-class Alimentos:
+class Alimento:
     def __init__(self , posicion: int , valor_energetico: int ):
         self.posicion = posicion
         self.valor_energetico = valor_energetico
@@ -9,4 +9,3 @@ class Alimentos:
 
     def consumido():
         pass
-    

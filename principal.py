@@ -1,1 +1,4 @@
-print("ella nunca dejo de creer")
+from nucleo.simulacion import Simulacion
+
+simulacion = Simulacion()
+simulacion.iniciar()
