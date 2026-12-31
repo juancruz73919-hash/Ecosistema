@@ -56,7 +56,7 @@ class Sonido:
             opciones = self.sonidos.get(suceso.tipo)
             # No repetir el mismo sonido muy seguido
             if opciones and not self.silencio and suceso.tipo not in self.espera:
-                self.espera[suceso.tipo] = 0.15
+                self.espera[suceso.tipo] = random.uniform(0.3, 0.7)
                 sonido = random.choice(opciones)
                 sonido.set_volume(ajustes.VOLUMEN)
                 sonido.play()

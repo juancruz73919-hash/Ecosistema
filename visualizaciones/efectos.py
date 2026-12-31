@@ -1,106 +1,107 @@
-"""Estelas, chispas y polvo: todo lo que flota y se deja llevar."""
+"""Estelas, chispas y polvo."""
 
 import math
 import random
-from collections import deque
 
 import pygame
 
 from configuracion import ajustes
+from visualizaciones.formas import color_de
 from visualizaciones.luz import atenuar, color_de_tono, mezclar
 
 
 class Estelas:
-    """La luz que deja cada organismo. La corriente la arrastra y la curva."""
-
-    PASO = 6        # pixeles entre un punto y el siguiente
+    """La luz que deja cada ser vivo. Es una sola capa que se apaga poco a poco,
+    asi que cuesta lo mismo con diez que con mil."""
 
     def __init__(self, tamano):
         # A mitad de tamano: es mas rapido y al ampliarla queda difusa
         self.capa = pygame.Surface((tamano[0] // 2, tamano[1] // 2))
-        self.tamano = tamano
-        self.imagen = None
-        self.hilos = []
+        self.anteriores = {}        # ser vivo -> su ultimo punto en el mundo
+        self.vista = None
+        self.resto = (0, 0)
+        self.espera_resta = 0
+        self.tintas = {}
         self.cuadro = 0
-        self.rastros = {}       # organismo -> puntos [x, y, edad, color]
 
-    def actualizar(self, mundo, color_de, dt):
+    def acomodar(self, camara):
+        """Si la camara se mueve, la luz ya dibujada se mueve con el mundo."""
+        vista = camara.x, camara.y, camara.zoom
+        if self.vista and vista != self.vista:
+            if camara.zoom != self.vista[2]:
+                proporcion = camara.zoom / self.vista[2]
+                ancho, alto = self.capa.get_size()
+                # Recorta lo que se seguira viendo y lo ajusta al zoom nuevo
+                dx = (camara.x - self.vista[0]) * self.vista[2] / 2
+                dy = (camara.y - self.vista[1]) * self.vista[2] / 2
+                nueva = pygame.transform.smoothscale(
+                    self.capa, (max(1, int(ancho * proporcion)), max(1, int(alto * proporcion)))
+                ) if proporcion < 2 else None
+                self.capa.fill((0, 0, 0))
+                if nueva:
+                    self.capa.blit(nueva, (
+                        ancho / 2 - (ancho / 2 + dx) * proporcion,
+                        alto / 2 - (alto / 2 + dy) * proporcion))
+                self.resto = (0, 0)
+            else:
+                dx = (self.vista[0] - camara.x) * camara.zoom / 2 + self.resto[0]
+                dy = (self.vista[1] - camara.y) * camara.zoom / 2 + self.resto[1]
+                entero = round(dx), round(dy)
+                self.resto = dx - entero[0], dy - entero[1]
+                if entero != (0, 0):
+                    copia = self.capa.copy()
+                    self.capa.fill((0, 0, 0))
+                    self.capa.blit(copia, entero)
+        self.vista = vista
+
+    def actualizar(self, visibles, camara, dt):
+        queda = int(255 * math.exp(-dt * 2.2 / ajustes.SEGUNDOS_DE_ESTELA))
+        self.capa.fill((queda, queda, queda), special_flags=pygame.BLEND_RGB_MULT)
+        # Multiplicar redondea y nunca llega a negro; restar lo termina
+        self.espera_resta += dt
+        if self.espera_resta >= 0.035:
+            self.espera_resta = 0
+            self.capa.fill((1, 1, 1), special_flags=pygame.BLEND_RGB_SUB)
+
+        # Cada tanto se difumina: la estela se abre como humo de luz
         self.cuadro += 1
-        for organismo in mundo.organismos + mundo.depredadores:
-            rastro = self.rastros.setdefault(organismo, deque())
-            # Sale de la parte de atras del cuerpo
-            atras = organismo.radio * 0.8
-            x = organismo.posicion.x - math.cos(organismo.direccion) * atras
-            y = organismo.posicion.y - math.sin(organismo.direccion) * atras
-            if not rastro or math.hypot(x - rastro[-1][0], y - rastro[-1][1]) > self.PASO:
-                rastro.append([x, y, 0, color_de(organismo)])
+        if self.cuadro % 4 == 0 and camara.zoom > 0.6:
+            ancho, alto = self.capa.get_size()
+            chica = pygame.transform.smoothscale(self.capa, (ancho // 2, alto // 2))
+            pygame.transform.smoothscale(chica, (ancho, alto), self.capa)
 
-        for organismo, rastro in list(self.rastros.items()):
-            for i, punto in enumerate(rastro):
-                punto[2] += dt
-                # Los puntos vecinos llevan casi la misma corriente
-                if i % 5 == 0:
-                    ax, ay = mundo.ambiente.corriente(punto[0], punto[1]) * dt
-                punto[0] += ax
-                punto[1] += ay
-            while rastro and rastro[0][2] > ajustes.SEGUNDOS_DE_ESTELA:
-                rastro.popleft()
-            if not rastro:
-                del self.rastros[organismo]
-
-    def dibujar(self, luz):
-        """Se repinta un cuadro si y otro no; la capa se mueve muy poco."""
-        if self.imagen is None or self.cuadro % 2 == 0:
-            self.pintar()
-        luz.pantalla.blit(self.imagen, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
-        for x, y, color in self.hilos:
-            luz.brillar(x, y, color, 4, 1)
-
-    def pintar(self):
-        """Una cinta de luz que se afina, con dos hilos trenzados encima."""
-        self.capa.fill((0, 0, 0))
-        self.hilos = hilos = []
-        for organismo, rastro in self.rastros.items():
-            if len(rastro) < 3:
+        ox, oy = camara.origen()
+        z = camara.zoom / 2
+        anteriores, nuevos = self.anteriores, {}
+        linea = pygame.draw.line
+        for organismo in visibles:
+            x, y = organismo.posicion
+            antes = anteriores.get(organismo)
+            if antes is None:
+                nuevos[organismo] = x, y
                 continue
-            puntos = list(rastro)
-            cazador = organismo.especie == "depredador"
-            lejano = (150, 0, 255) if cazador else color_de_tono((organismo.tono + 0.16) % 1)
-            hacia_atras = len(puntos) - 1
-
-            # Bordes de la cinta, perpendiculares al recorrido
-            franjas = []
-            for i, (x, y, edad, color) in enumerate(puntos):
-                ax, ay = puntos[max(0, i - 1)][:2]
-                bx, by = puntos[min(hacia_atras, i + 1)][:2]
-                largo = math.hypot(bx - ax, by - ay) or 1
-                fuerza = max(0, 1 - edad / ajustes.SEGUNDOS_DE_ESTELA)
-                ancho = organismo.radio * 0.8 * fuerza ** 0.7
-                ancho *= min(1, 0.45 + 0.2 * (hacia_atras - i))
-                # Se tine de otro color a medida que envejece
-                tinta = mezclar(color, atenuar(lejano, max(color) / 255), 1 - fuerza)
-                franjas.append((x, y, -(by - ay) / largo * ancho,
-                                (bx - ax) / largo * ancho, fuerza, tinta))
-
-            for grosor, brillo in ((1, 0.16), (0.6, 0.32), (0.28, 0.7)):
-                for (x1, y1, nx1, ny1, _, _), (x2, y2, nx2, ny2, f, tinta) in zip(
-                        franjas, franjas[1:]):
-                    pygame.draw.polygon(self.capa, atenuar(tinta, brillo * f), (
-                        ((x1 + nx1 * grosor) / 2, (y1 + ny1 * grosor) / 2),
-                        ((x2 + nx2 * grosor) / 2, (y2 + ny2 * grosor) / 2),
-                        ((x2 - nx2 * grosor) / 2, (y2 - ny2 * grosor) / 2),
-                        ((x1 - nx1 * grosor) / 2, (y1 - ny1 * grosor) / 2),
-                    ))
-
-            # Hilos: se cruzan una y otra vez a lo largo de la cinta
-            for lado in (1, -1):
-                for i, (x, y, nx, ny, f, tinta) in enumerate(franjas):
-                    vaiven = lado * 0.6 * math.sin((x + y) * 0.06 + organismo.fase
-                                                   + organismo.edad * 2)
-                    hilos.append((x + nx * vaiven, y + ny * vaiven,
-                                  atenuar(mezclar(tinta, (255, 255, 255), 0.35), f * 0.9)))
-
-        self.imagen = pygame.transform.smoothscale(self.capa, self.tamano)
+            ax, ay = antes
+            # Espera a avanzar un poco: trazos mas largos y menos dibujo
+            if abs(x - ax) + abs(y - ay) < 2:
+                nuevos[organismo] = antes
+                continue
+            nuevos[organismo] = x, y
+            desde = (ax - ox) * z, (ay - oy) * z
+            hasta = (x - ox) * z, (y - oy) * z
+            color = color_de(organismo)
+            if color not in self.tintas:
+                self.tintas[color] = atenuar(color, 0.42), mezclar(color, (255, 255, 255), 0.12)
+            suave, viva = self.tintas[color]
+            ancho = organismo.radio * z
+            if ancho > 2:
+                linea(self.capa, suave, desde, hasta, int(ancho))
+                if ancho > 5:
+                    pygame.draw.circle(self.capa, suave, hasta, ancho / 2)
+            fino = max(1, int(ancho * 0.35))
+            linea(self.capa, viva, desde, hasta, fino)
+            if fino > 2:
+                pygame.draw.circle(self.capa, viva, hasta, fino / 2)
+        self.anteriores = nuevos
 
 
 class Particulas:
@@ -123,37 +124,47 @@ class Particulas:
     def actualizar(self, ambiente, dt):
         freno = math.exp(-1.6 * dt)
         for p in self.lista:
-            arrastre = ambiente.corriente(p[0], p[1])
-            p[0] += (p[2] + arrastre.x) * dt
-            p[1] += (p[3] + arrastre.y) * dt
+            ax, ay = ambiente.corriente(p[0], p[1])
+            p[0] += (p[2] + ax) * dt
+            p[1] += (p[3] + ay) * dt
             p[2] *= freno
             p[3] *= freno
             p[4] += dt
         self.lista = [p for p in self.lista if p[4] < p[5]]
 
-    def dibujar(self, luz):
+    def dibujar(self, luz, camara):
+        ox, oy = camara.origen()
+        z = camara.zoom
+        radio = max(2, min(7, round(5 * z)))
         for x, y, _, _, edad, duracion, color in self.lista:
-            luz.brillar(x, y, atenuar(color, 1 - edad / duracion), 5, 1)
+            luz.brillar((x - ox) * z, (y - oy) * z, atenuar(color, 1 - edad / duracion),
+                        radio, 1)
 
 
 class Polvo:
-    """Motas del fondo. Al moverse dejan ver por donde va la corriente."""
+    """Motas del fondo. Al moverse dejan ver por donde va la corriente, y al
+    mover la camara se desplazan menos que lo demas: dan profundidad."""
 
-    def __init__(self, ancho, alto):
-        self.ancho, self.alto = ancho, alto
+    CANTIDAD = 170
+
+    def __init__(self):
         self.motas = [
-            [random.uniform(0, ancho), random.uniform(0, alto), random.uniform(0, math.tau)]
-            for _ in range(ancho * alto // 4000)
+            [random.random() * 2000, random.random() * 2000, random.uniform(0, math.tau),
+             random.uniform(0.3, 0.8)]
+            for _ in range(self.CANTIDAD)
         ]
 
-    def actualizar(self, ambiente, dt):
+    def dibujar(self, luz, camara, ambiente, dt):
+        ancho, alto = camara.tamano
+        ox, oy = camara.origen()
+        cerca = color_de_tono(0.95)
+        color = mezclar(atenuar(cerca, 0.55), (40, 110, 130), ambiente.luz * 0.7)
         for mota in self.motas:
-            arrastre = ambiente.corriente(mota[0], mota[1]) * 1.5
-            mota[0] = (mota[0] + arrastre.x * dt) % self.ancho
-            mota[1] = (mota[1] + arrastre.y * dt) % self.alto
-
-    def dibujar(self, luz, ambiente):
-        color = mezclar(ajustes.COLOR_POLVO, (40, 110, 130), ambiente.luz * 0.7)
-        for x, y, fase in self.motas:
-            fuerza = 0.5 + 0.3 * math.sin(ambiente.tiempo * 0.8 + fase)
+            lejania = mota[3]
+            x = (mota[0] - ox * camara.zoom * lejania) % ancho
+            y = (mota[1] - oy * camara.zoom * lejania) % alto
+            ax, ay = ambiente.corriente(ox + x / camara.zoom, oy + y / camara.zoom)
+            mota[0] += ax * dt * 1.5
+            mota[1] += ay * dt * 1.5
+            fuerza = lejania * (0.8 + 0.4 * math.sin(ambiente.tiempo * 0.8 + mota[2]))
             luz.brillar(x, y, atenuar(color, fuerza), 4, 1)

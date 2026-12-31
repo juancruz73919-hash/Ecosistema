@@ -9,37 +9,40 @@ def normalizar_angulo(angulo):
 
 
 def angulo_hacia(organismo, objeto):
-    diferencia = objeto.posicion - organismo.posicion
-    return math.atan2(diferencia.y, diferencia.x)
+    return math.atan2(objeto.posicion.y - organismo.posicion.y,
+                      objeto.posicion.x - organismo.posicion.x)
 
 
-def oler(organismo, objetos):
-    """Detecta todo lo que este dentro del rango, en cualquier direccion."""
-    return [
-        objeto for objeto in objetos
-        if organismo.posicion.distance_to(objeto.posicion) <= organismo.rango_olfato
-    ]
+def percibir(organismo, cuadriculas, alcance_visual=1):
+    """Devuelve lo que huele y lo que ve.
+    Olfato: todo lo cercano, en cualquier direccion.
+    Vista: llega mas lejos, pero solo hacia adelante."""
+    x, y = organismo.posicion
+    olfato = organismo.rango_olfato
+    vista = organismo.rango_visual * alcance_visual
+    frente_x, frente_y = math.cos(organismo.direccion), math.sin(organismo.direccion)
+    apertura = math.cos(organismo.angulo_visual / 2)
 
-
-def ver(organismo, objetos, alcance=1):
-    """Detecta lo que este dentro del rango y delante de los ojos."""
-    vistos = []
-    for objeto in objetos:
-        if organismo.posicion.distance_to(objeto.posicion) > organismo.rango_visual * alcance:
-            continue
-        desvio = normalizar_angulo(angulo_hacia(organismo, objeto) - organismo.direccion)
-        if abs(desvio) <= organismo.angulo_visual / 2:
-            vistos.append(objeto)
-    return vistos
+    olidos, vistos = [], []
+    for cuadricula in cuadriculas:
+        for objeto in cuadricula.cerca(x, y, max(olfato, vista)):
+            if objeto is organismo or not objeto.disponible:
+                continue
+            dx, dy = objeto.posicion.x - x, objeto.posicion.y - y
+            distancia = math.hypot(dx, dy)
+            if distancia <= olfato:
+                olidos.append(objeto)
+            if distancia <= vista and dx * frente_x + dy * frente_y >= apertura * distancia:
+                vistos.append(objeto)
+    return olidos, vistos
 
 
 def mas_cercano(organismo, objetos, especie):
-    candidatos = [
-        objeto for objeto in objetos
-        if objeto.especie == especie and objeto.disponible
-    ]
-    return min(
-        candidatos,
-        key=lambda objeto: organismo.posicion.distance_to(objeto.posicion),
-        default=None,
-    )
+    x, y = organismo.posicion
+    mejor, menor = None, math.inf
+    for objeto in objetos:
+        if objeto.especie == especie and objeto.disponible:
+            distancia = (objeto.posicion.x - x) ** 2 + (objeto.posicion.y - y) ** 2
+            if distancia < menor:
+                mejor, menor = objeto, distancia
+    return mejor

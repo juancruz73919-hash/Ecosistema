@@ -8,6 +8,7 @@ from entidades.alimento import Alimento
 from entidades.depredador import Depredador
 from entidades.organismo import Organismo
 from sistemas.ambiente import Ambiente
+from sistemas.cuadricula import Cuadricula
 
 # Algo que acaba de pasar y que se puede ver u oir
 Suceso = namedtuple("Suceso", "tipo organismo")
@@ -23,6 +24,9 @@ class Abono:
 
 
 class Mundo:
+    # Las plantas cambian despacio: cada una se actualiza uno de cada 10 cuadros
+    TURNOS_DE_PLANTAS = 10
+
     def __init__(self, ancho, alto):
         self.ancho = ancho
         self.alto = alto
@@ -32,10 +36,17 @@ class Mundo:
         self.alimentos = []
         self.abonos = []
         self.sucesos = []        # quien los usa debe vaciar la lista
+
+        self.mapa_criaturas = Cuadricula()
+        self.mapa_depredadores = Cuadricula()
+        self.mapa_plantas = Cuadricula()
+
         self.nacimientos = 0
-        self.fallecidas = 0
+        self.fallecidos = 0
         self.cazadas = 0
-        self.tiempo_sin_brotar = 0
+        self.dividiendose = 0
+        self.cuadro = 0
+        self.brotes_pendientes = 0
         self.espera_migracion = ajustes.SEGUNDOS_PARA_MIGRAR
 
     def poblar(self):
@@ -56,15 +67,20 @@ class Mundo:
         self.sucesos.append(Suceso(tipo, organismo))
 
     def actualizar(self, dt):
+        self.cuadro += 1
         self.ambiente.actualizar(dt)
         self.actualizar_plantas(dt)
+
+        if self.cuadro % 3 == 1:
+            self.mapa_criaturas.rehacer(self.organismos)
+            self.mapa_depredadores.rehacer(self.depredadores)
 
         # Copia de la lista: durante el recorrido unos nacen y otros son cazados
         for organismo in self.organismos + self.depredadores:
             if organismo.disponible:
                 organismo.actualizar(dt, self)
 
-        self.retirar_muertos()
+        self.retirar_ausentes()
         self.recibir_migrantes(dt)
 
     # --- Plantas ---
@@ -77,16 +93,22 @@ class Mundo:
         if len(self.alimentos) < ajustes.PLANTAS_MAXIMAS:
             posicion.x = max(15, min(self.ancho - 15, posicion.x))
             posicion.y = max(15, min(self.alto - 15, posicion.y))
-            self.alimentos.append(Alimento(posicion, ajustes.ENERGIA_PLANTA))
+            planta = Alimento(posicion, ajustes.ENERGIA_PLANTA)
+            self.alimentos.append(planta)
+            self.mapa_plantas.agregar(planta)
 
     def actualizar_plantas(self, dt):
-        self.tiempo_sin_brotar += dt * self.fertilidad()
-        if self.tiempo_sin_brotar >= ajustes.SEGUNDOS_ENTRE_PLANTAS:
-            self.tiempo_sin_brotar = 0
+        self.brotes_pendientes += dt * self.fertilidad() * ajustes.PLANTAS_POR_SEGUNDO
+        while self.brotes_pendientes >= 1:
+            self.brotes_pendientes -= 1
             self.brotar_planta(self.posicion_al_azar())
 
-        for planta in self.alimentos:
-            planta.actualizar(dt, self)
+        turno = self.cuadro % self.TURNOS_DE_PLANTAS
+        if turno == 0:
+            self.alimentos = [planta for planta in self.alimentos if planta.disponible]
+            self.mapa_plantas.rehacer(self.alimentos)
+        for planta in self.alimentos[turno::self.TURNOS_DE_PLANTAS]:
+            planta.actualizar(dt * self.TURNOS_DE_PLANTAS, self)
 
         for abono in self.abonos:
             abono.espera -= dt
@@ -98,41 +120,46 @@ class Mundo:
 
     # --- Nacer, morir y migrar ---
 
-    def lista_de(self, organismo):
-        return self.organismos if organismo.especie == "criatura" else self.depredadores
+    def seres_vivos(self):
+        return len(self.organismos) + len(self.depredadores)
 
     def hay_espacio_para(self, organismo):
         # Cuenta tambien las divisiones que ya empezaron
-        lista = self.lista_de(organismo)
-        cantidad = len(lista) + sum(otro.division is not None for otro in lista)
+        if self.seres_vivos() + self.dividiendose >= ajustes.SERES_MAXIMOS:
+            return False
         if organismo.especie == "criatura":
-            return cantidad < ajustes.CRIATURAS_MAXIMAS
-        presas = len(self.organismos)
+            return True
+        cantidad = len(self.depredadores) + sum(
+            otro.division is not None for otro in self.depredadores)
         return (cantidad < ajustes.DEPREDADORES_MAXIMOS
-                and presas >= ajustes.PRESAS_POR_DEPREDADOR * (cantidad + 1))
+                and len(self.organismos) >= ajustes.PRESAS_POR_DEPREDADOR * (cantidad + 1))
 
     def nacer(self, organismo):
-        self.lista_de(organismo).append(organismo)
+        lista = self.organismos if organismo.especie == "criatura" else self.depredadores
+        lista.append(organismo)
         self.nacimientos += 1
         self.avisar("dividir", organismo)
 
-    def cazar(self, presa):
-        self.organismos.remove(presa)
-        self.cazadas += 1
-
-    def retirar_muertos(self):
+    def retirar_ausentes(self):
+        """Saca de las listas a los que murieron o fueron cazados."""
         for organismo in self.organismos + self.depredadores:
-            if not organismo.esta_viva():
-                self.lista_de(organismo).remove(organismo)
-                self.fallecidas += 1
+            if organismo.disponible:
+                continue
+            if organismo.division is not None:
+                self.dividiendose -= 1
+                organismo.division = None
+            if not organismo.esta_vivo():
+                self.fallecidos += 1
                 self.abonos.append(Abono(organismo.posicion, ajustes.PLANTAS_POR_CUERPO))
                 self.avisar("morir", organismo)
+        self.organismos = [o for o in self.organismos if o.disponible]
+        self.depredadores = [o for o in self.depredadores if o.disponible]
 
     def recibir_migrantes(self, dt):
         """Si una especie casi desaparece, llegan nuevos desde un borde."""
         faltan_criaturas = len(self.organismos) < ajustes.MINIMO_DE_CRIATURAS
         faltan_depredadores = (
-            ajustes.CANTIDAD_DEPREDADORES > 0 and not self.depredadores
+            ajustes.CANTIDAD_DEPREDADORES > 0 and len(self.depredadores) < 2
             and len(self.organismos) > ajustes.MINIMO_DE_CRIATURAS * 2
         )
         if not faltan_criaturas and not faltan_depredadores:
@@ -144,17 +171,17 @@ class Mundo:
             return
         self.espera_migracion = ajustes.SEGUNDOS_PARA_MIGRAR
         borde = Vector2(random.choice((25, self.ancho - 25)),
-                        random.uniform(60, self.alto - 60))
-        if faltan_criaturas:
-            for _ in range(4):
-                lugar = Vector2(random.uniform(-15, 15), random.uniform(-40, 40))
-                self.organismos.append(Organismo(borde + lugar))
-        else:
-            self.depredadores.append(Depredador(borde))
+                        random.uniform(120, self.alto - 120))
+        especie, lista, cuantos = Organismo, self.organismos, ajustes.TAMANO_DE_MIGRACION
+        if not faltan_criaturas:
+            especie, lista, cuantos = Depredador, self.depredadores, 3
+        for _ in range(cuantos):
+            lugar = Vector2(random.uniform(-20, 20), random.uniform(-90, 90))
+            lista.append(especie(borde + lugar))
 
-    def organismo_en(self, punto):
-        """El ser vivo que esta bajo un punto de la pantalla, si hay alguno."""
+    def organismo_en(self, punto, margen=8):
+        """El ser vivo que esta bajo un punto del mundo, si hay alguno."""
         for organismo in self.depredadores + self.organismos:
-            if organismo.posicion.distance_to(punto) <= organismo.radio + 8:
+            if organismo.posicion.distance_to(punto) <= organismo.radio + margen:
                 return organismo
         return None

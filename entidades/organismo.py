@@ -6,30 +6,33 @@ from pygame import Vector2
 from configuracion import ajustes
 from sistemas import sentidos
 
+# Figuras que puede heredar una criatura; el dibujo esta en formas.py
+FORMAS = ("poligonos", "rosa", "constelacion", "espiral", "nudo", "anillos")
+
 
 def _variar(valor, margen):
     return valor * random.uniform(1 - margen, 1 + margen)
 
 
-def _vector(angulo):
-    return Vector2(math.cos(angulo), math.sin(angulo))
-
-
 class Absorcion:
-    """Un alimento que se esta fusionando con la celula."""
+    """Un alimento que se esta fusionando con quien lo comio."""
 
     def __init__(self, alimento, energia, desplazamiento):
         self.alimento = alimento
         self.energia = energia
-        self.desplazamiento = desplazamiento    # respecto al centro de la celula
+        self.desplazamiento = desplazamiento    # respecto al centro del cuerpo
         self.radio = alimento.radio
-        self.avance = 0                         # de 0 (la toca) a 1 (fusionada)
+        self.avance = 0                         # de 0 (lo toca) a 1 (fusionado)
 
 
 class Organismo:
-    """Una celula que siente hambre y miedo, absorbe plantas y se divide."""
+    """Un ser de luz que siente hambre y miedo, absorbe plantas y se divide.
+
+    Piensa unas cinco veces por segundo (percibir, sentir y decidir) y se mueve
+    en todos los cuadros. Asi pueden vivir cientos a la vez."""
 
     especie = "criatura"
+    formas = FORMAS
     gasto = 1
     segundos_entre_divisiones = ajustes.SEGUNDOS_ENTRE_DIVISIONES
 
@@ -39,8 +42,6 @@ class Organismo:
         "radio_adulto": ajustes.RADIO_CRIATURA,
         "rango_olfato": ajustes.RANGO_OLFATO,
         "rango_visual": ajustes.RANGO_VISUAL,
-        "lobulos": 3.5,         # cuantas ondas tiene la membrana
-        "relieve": 0.06,        # que tan marcadas son
     }
 
     def __init__(self, posicion, madre=None):
@@ -56,11 +57,19 @@ class Organismo:
         if madre:
             tono = madre.tono + random.uniform(-1, 1) * ajustes.MUTACION_TONO
             self.tono = max(ajustes.TONO_MINIMO, min(ajustes.TONO_MAXIMO, tono))
+            self.forma = madre.forma
+            self.simetria = madre.simetria
+            if random.random() < ajustes.MUTACION_DE_FORMA:
+                self.simetria = max(3, min(8, self.simetria + random.choice((-1, 1))))
+                if random.random() < 0.3:
+                    self.forma = random.choice(self.formas)
             self.energia = madre.energia
             self.tamano = madre.tamano
             self.generacion = madre.generacion + 1
         else:
             self.tono = random.choice(ajustes.TONOS_DE_FAMILIA)
+            self.forma = random.choice(self.formas)
+            self.simetria = random.randint(3, 8)
             self.energia = random.uniform(50, 90)
             self.tamano = 1
             self.generacion = 1
@@ -69,28 +78,35 @@ class Organismo:
         self.vida = ajustes.VIDA_MAXIMA
         self.edad = 0
         self.longevidad = _variar(ajustes.LONGEVIDAD, 0.25)
-        self.disponible = True      # False cuando muere o la absorben
+        self.disponible = True      # False cuando muere o lo absorben
 
         # Lo que percibe: plantas, criaturas y depredadores
         self.olidos = []
         self.vistos = []
-        self.espera_percepcion = random.uniform(0, ajustes.SEGUNDOS_ENTRE_PERCEPCIONES)
+        self.espera_pensar = random.uniform(0, ajustes.SEGUNDOS_ENTRE_PERCEPCIONES)
 
         # Lo que siente
         self.miedo = 0
         self.amenaza = None         # ultimo lugar donde noto un depredador
-        self.alerta = 0             # destello con el que avisa a las demas
+        self.alerta = 0             # destello con el que avisa a los demas
         self.espera_alerta = 0
 
-        # Cuerpo: ritmo del nado y temblor de la membrana
-        self.nado = random.uniform(0, math.tau)
-        self.temblor = 0
+        # Lo que decidio
+        self.estado = "explorando"
+        self.objetivo = None        # a quien se acerca
+        self.pariente = None        # con quien nada en grupo
+        self.rumbo = self.direccion
+        self.impulso = 0.6          # 1 es su velocidad normal
+        self.desvio = 0             # imprecision del olfato
+        self.empuje = (0, 0)        # para no amontonarse
 
         self.absorcion = None
         self.division = None        # avance de 0 a 1 mientras se divide
         self.espera_division = _variar(self.segundos_entre_divisiones, 0.3)
 
-        self.estado = "explorando"
+        self.nado = random.uniform(0, math.tau)
+        self.animacion = random.random()
+        self.pulso = 0              # destello al comer o dividirse
         self.fase = random.uniform(0, math.tau)
         self.semilla = random.randrange(1_000_000)
 
@@ -106,37 +122,45 @@ class Organismo:
         """1 si el rasgo es el tipico de la especie, 2 si es el doble."""
         return getattr(self, rasgo) / self.rasgos[rasgo]
 
-    def esta_viva(self):
+    def esta_vivo(self):
         return self.vida > 0
 
     def actualizar(self, dt, mundo):
         self.edad += dt
-        self.tamano = min(1, self.tamano + 0.3 * dt / ajustes.SEGUNDOS_PARA_CRECER)
-
-        self.temblor = max(0, self.temblor - dt * 1.2)
         self.longevidad -= dt
+        if self.tamano < 1:
+            self.tamano = min(1, self.tamano + 0.3 * dt / ajustes.SEGUNDOS_PARA_CRECER)
+        if self.pulso > 0:
+            self.pulso = max(0, self.pulso - 1.2 * dt)
 
-        self.percibir(dt, mundo)
-        self.sentir(dt, mundo)
+        self.espera_pensar -= dt
+        if self.espera_pensar <= 0:
+            self.pensar(ajustes.SEGUNDOS_ENTRE_PERCEPCIONES - self.espera_pensar, mundo)
+            self.espera_pensar = ajustes.SEGUNDOS_ENTRE_PERCEPCIONES
 
-        rumbo, impulso = self.decidir(dt, mundo)
-        esfuerzo = self.moverse(rumbo, impulso, dt, mundo)
-
-        self.absorber(dt)
+        if self.objetivo:
+            self.perseguir(mundo)
+        self.moverse(dt, mundo)
+        if self.absorcion:
+            self.absorber(dt)
         self.reproducirse(dt, mundo)
-        self.consumir_energia(esfuerzo, dt)
+        self.consumir_energia(dt)
 
-    # --- Percibir y sentir ---
+    # --- Pensar ---
 
-    def percibir(self, dt, mundo):
-        self.espera_percepcion -= dt
-        if self.espera_percepcion > 0:
-            return
-        self.espera_percepcion += ajustes.SEGUNDOS_ENTRE_PERCEPCIONES
-        objetos = mundo.alimentos + mundo.depredadores
-        objetos += [o for o in mundo.organismos if o is not self]
-        self.olidos = sentidos.oler(self, objetos)
-        self.vistos = sentidos.ver(self, objetos, mundo.ambiente.alcance_visual())
+    def pensar(self, dt, mundo):
+        self.olidos, self.vistos = sentidos.percibir(
+            self, self.que_le_interesa(mundo), mundo.ambiente.alcance_visual())
+        self.sentir(dt, mundo)
+        self.objetivo = self.pariente = None
+        self.desvio = 0
+        self.decidir(mundo)
+        self.separarse()
+
+    def que_le_interesa(self, mundo):
+        if self.hambre > ajustes.HAMBRE_PARA_BUSCAR and not self.absorcion:
+            return mundo.mapa_criaturas, mundo.mapa_depredadores, mundo.mapa_plantas
+        return mundo.mapa_criaturas, mundo.mapa_depredadores
 
     def sentir(self, dt, mundo):
         """El hambre sale de la energia. El miedo aparece al notar un
@@ -151,7 +175,6 @@ class Organismo:
             self.amenaza = Vector2(depredador.posicion)
             if self.espera_alerta <= 0:
                 self.alerta = 1
-                self.temblor = 1
                 self.espera_alerta = 4
                 mundo.avisar("alerta", self)
             return
@@ -160,229 +183,242 @@ class Organismo:
             if otra.especie == "criatura" and otra.alerta > 0.3 and otra.amenaza:
                 self.miedo = max(self.miedo, 0.8)
                 self.amenaza = Vector2(otra.amenaza)
+                break
 
         self.miedo = max(0, self.miedo - dt / ajustes.SEGUNDOS_DE_MIEDO)
         if self.miedo == 0:
             self.amenaza = None
 
-    def es_familia(self, otro):
-        return (otro.especie == self.especie and otro.disponible
-                and abs(otro.tono - self.tono) < ajustes.PARENTESCO)
-
-    # --- Decidir y moverse ---
-
-    def decidir(self, dt, mundo):
-        """Devuelve hacia donde ir y con cuanto impulso (1 es lo normal)."""
+    def decidir(self, mundo):
+        """Elige hacia donde ir y con cuanto impulso."""
         if self.amenaza:
             self.estado = "huyendo"
-            huida = self.posicion - self.amenaza
-            rumbo = math.atan2(huida.y, huida.x)
-            return rumbo, 1 + (ajustes.IMPULSO_AL_HUIR - 1) * self.miedo
+            self.rumbo = math.atan2(self.posicion.y - self.amenaza.y,
+                                    self.posicion.x - self.amenaza.x)
+            self.impulso = 1 + (ajustes.IMPULSO_AL_HUIR - 1) * self.miedo
+            self.esquivar_pared(mundo)
+        elif self.division is not None:
+            self.quedarse("dividiéndose", 0.05)
+        elif self.absorcion:
+            self.quedarse("absorbiendo", 0.2)
+        elif not self.buscar_comida():
+            self.explorar(mundo)
 
-        if self.division is not None:
-            self.estado = "dividiéndose"
-            return self.direccion, 0.05
+    def quedarse(self, estado, impulso):
+        self.estado = estado
+        self.rumbo = self.direccion
+        self.impulso = impulso
 
-        if self.absorcion:
-            self.estado = "absorbiendo"
-            return self.direccion, 0.15
+    def buscar_comida(self):
+        if self.hambre <= ajustes.HAMBRE_PARA_BUSCAR:
+            return False
+        self.impulso = 1 + ajustes.PRISA_POR_HAMBRE * self.hambre
+        planta = sentidos.mas_cercano(self, self.vistos, "planta")
+        if planta:
+            self.estado = "viendo comida"
+            self.objetivo = planta
+            return True
+        planta = sentidos.mas_cercano(self, self.olidos, "planta")
+        if planta:
+            # El olor da una idea aproximada, mas confusa cuanto mas lejos
+            self.estado = "oliendo comida"
+            self.objetivo = planta
+            lejania = self.posicion.distance_to(planta.posicion) / self.rango_olfato
+            self.desvio = math.sin(self.edad * 3 + self.fase) * 0.7 * lejania
+            return True
+        return False
 
-        if self.hambre > ajustes.HAMBRE_PARA_BUSCAR:
-            prisa = 1 + ajustes.PRISA_POR_HAMBRE * self.hambre
-            planta = sentidos.mas_cercano(self, self.vistos, "planta")
-            olida = sentidos.mas_cercano(self, self.olidos, "planta")
-
-            for candidata in (olida, planta):
-                if candidata and self.toca(candidata):
-                    mundo.alimentos.remove(candidata)
-                    self.empezar_a_absorber(candidata, candidata.valor_energetico, mundo)
-                    return self.direccion, 0.15
-
-            if planta:
-                self.estado = "viendo comida"
-                return sentidos.angulo_hacia(self, planta), prisa
-            if olida:
-                # El olor da una idea aproximada, mas confusa cuanto mas lejos
-                self.estado = "oliendo comida"
-                lejania = self.posicion.distance_to(olida.posicion) / self.rango_olfato
-                error = math.sin(self.edad * 3 + self.fase) * 0.7 * lejania
-                return sentidos.angulo_hacia(self, olida) + error, prisa
-
-        return self.explorar(dt)
-
-    def explorar(self, dt):
+    def explorar(self, mundo):
         """Pasea en curvas amplias y, si ve a su familia, nada con ella."""
         self.estado = "explorando"
         paseo = math.sin(self.edad * 0.9 + self.fase) + math.sin(self.edad * 0.37)
-        rumbo = self.direccion + paseo * 0.6 * dt
-        impulso = 0.6 + 0.5 * self.hambre
+        self.rumbo = self.direccion + paseo * 0.35
+        self.impulso = 0.6 + 0.5 * self.hambre
+        self.nadar_en_grupo()
+        self.volver_adentro(mundo)
 
-        familia = [otro for otro in self.vistos if self.es_familia(otro)]
-        if familia and ajustes.FUERZA_DE_GRUPO:
-            self.estado = "en grupo"
-            centro = sum((o.posicion for o in familia), Vector2()) / len(familia)
-            juntos = sum((_vector(o.direccion) for o in familia), Vector2()) / len(familia)
-            hacia = centro - self.posicion
-            if hacia.length() > 0:
-                hacia = hacia.normalize() * min(1, hacia.length() / 80)
-            deseo = _vector(rumbo) + (juntos + hacia * 0.6) * ajustes.FUERZA_DE_GRUPO
-            if deseo.length() > 0:
-                # Se acomoda poco a poco, sin giros bruscos
-                diferencia = sentidos.normalizar_angulo(
-                    math.atan2(deseo.y, deseo.x) - self.direccion)
-                rumbo = self.direccion + diferencia * min(1, 2.5 * dt)
-        return rumbo, impulso
+    def es_familia(self, otro):
+        return (otro.especie == self.especie
+                and abs(otro.tono - self.tono) < ajustes.PARENTESCO)
 
-    def moverse(self, rumbo, impulso, dt, mundo):
-        """Gira hacia el rumbo y avanza. Devuelve el esfuerzo hecho."""
-        deseo = _vector(rumbo)
-
-        # No amontonarse con las criaturas que percibe cerca
-        for otro in {*self.olidos, *self.vistos}:
-            if otro.especie == self.especie and otro.disponible:
-                separacion = self.posicion - otro.posicion
-                espacio = (self.radio + otro.radio) * 1.25
-                distancia = separacion.length()
-                if 0 < distancia < espacio:
-                    empuje = separacion / distancia * (1 - distancia / espacio)
-                    deseo += empuje * 1.5
-                    self.posicion += empuje * 25 * dt
-
-        # Alejarse de los bordes
-        margen = 45
-        if self.estado in ("explorando", "en grupo", "huyendo", "descansando"):
-            deseo.x += max(0, margen - self.posicion.x) / margen * 2
-            deseo.x -= max(0, self.posicion.x - mundo.ancho + margen) / margen * 2
-            deseo.y += max(0, margen - self.posicion.y) / margen * 2
-            deseo.y -= max(0, self.posicion.y - mundo.alto + margen) / margen * 2
-        if self.estado == "huyendo":
-            deseo = self.esquivar_pared(deseo, mundo)
-
-        diferencia = sentidos.normalizar_angulo(
-            math.atan2(deseo.y, deseo.x) - self.direccion
-        )
-        giro = ajustes.GIRO_CRIATURA * dt * max(1, impulso) * min(1, impulso * 2)
-        self.direccion = sentidos.normalizar_angulo(
-            self.direccion + max(-giro, min(giro, diferencia))
+    def nadar_en_grupo(self):
+        familia = [otro for otro in self.vistos if self.es_familia(otro)][:6]
+        if not familia or not ajustes.FUERZA_DE_GRUPO:
+            return
+        self.estado = "en grupo"
+        self.pariente = sentidos.mas_cercano(self, familia, self.especie)
+        x = y = dx = dy = 0
+        for otro in familia:
+            x += otro.posicion.x - self.posicion.x
+            y += otro.posicion.y - self.posicion.y
+            dx += math.cos(otro.direccion)
+            dy += math.sin(otro.direccion)
+        cuantos = len(familia)
+        fuerza = ajustes.FUERZA_DE_GRUPO / cuantos
+        self.rumbo = math.atan2(
+            math.sin(self.rumbo) + (dy + y / 130) * fuerza,
+            math.cos(self.rumbo) + (dx + x / 130) * fuerza,
         )
 
-        # Frena en las curvas cerradas para no quedarse dando vueltas
-        esfuerzo = impulso * max(0.15, math.cos(diferencia))
-        # Avanza a brazadas, como una medusa
-        self.nado += dt * (2.5 + 5 * esfuerzo)
-        brazada = 1 + 0.35 * math.sin(self.nado)
-        self.posicion += _vector(self.direccion) * self.velocidad * esfuerzo * brazada * dt
-        self.posicion += mundo.ambiente.corriente(*self.posicion) * 0.6 * dt
+    def volver_adentro(self, mundo):
+        """Da la vuelta con calma antes de llegar al borde."""
+        margen = 70
+        x, y = self.posicion
+        if margen < x < mundo.ancho - margen and margen < y < mundo.alto - margen:
+            return
+        dx, dy = math.cos(self.rumbo), math.sin(self.rumbo)
+        dx += max(0, margen - x) / margen * 2 - max(0, x - mundo.ancho + margen) / margen * 2
+        dy += max(0, margen - y) / margen * 2 - max(0, y - mundo.alto + margen) / margen * 2
+        self.rumbo = math.atan2(dy, dx)
 
-        self.posicion.x = max(self.radio, min(mundo.ancho - self.radio, self.posicion.x))
-        self.posicion.y = max(self.radio, min(mundo.alto - self.radio, self.posicion.y))
-        return esfuerzo
-
-    def esquivar_pared(self, deseo, mundo):
+    def esquivar_pared(self, mundo):
         """Al huir no se queda contra el borde: se desliza y escapa de lado."""
         margen = 60
-        lado = 1 if self.semilla % 2 else -1
         x, y = self.posicion
+        lado = 1 if self.semilla % 2 else -1
+        dx, dy = math.cos(self.rumbo), math.sin(self.rumbo)
         if x < margen or x > mundo.ancho - margen:
             adentro = 1 if x < margen else -1
-            if deseo.x * adentro < 0.4:
-                sentido = math.copysign(1, deseo.y) if abs(deseo.y) > 0.3 else lado
-                deseo = Vector2(0.4 * adentro, sentido)
+            if dx * adentro < 0.4:
+                dx, dy = 0.4 * adentro, math.copysign(1, dy) if abs(dy) > 0.3 else lado
         if y < margen or y > mundo.alto - margen:
             adentro = 1 if y < margen else -1
-            if deseo.y * adentro < 0.4:
-                sentido = math.copysign(1, deseo.x) if abs(deseo.x) > 0.3 else lado
-                deseo = Vector2(sentido, 0.4 * adentro)
-        return deseo
+            if dy * adentro < 0.4:
+                dx, dy = math.copysign(1, dx) if abs(dx) > 0.3 else lado, 0.4 * adentro
+        self.rumbo = math.atan2(dy, dx)
+
+    def separarse(self):
+        """Calcula el empuje que lo aleja de los suyos cuando estan muy juntos."""
+        x = y = 0
+        for otro in self.olidos:
+            if otro.especie == self.especie:
+                dx = self.posicion.x - otro.posicion.x
+                dy = self.posicion.y - otro.posicion.y
+                espacio = (self.radio + otro.radio) * 1.4
+                distancia = math.hypot(dx, dy)
+                if 0 < distancia < espacio:
+                    fuerza = (1 / distancia - 1 / espacio) * 45
+                    x += dx * fuerza
+                    y += dy * fuerza
+        largo = math.hypot(x, y)
+        if largo > 45:
+            x, y = x / largo * 45, y / largo * 45
+        self.empuje = (x, y)
+
+    # --- Moverse ---
+
+    def perseguir(self, mundo):
+        objetivo = self.objetivo
+        if not objetivo.disponible:
+            self.objetivo = None
+            self.espera_pensar = 0
+            return
+        dx = objetivo.posicion.x - self.posicion.x
+        dy = objetivo.posicion.y - self.posicion.y
+        self.rumbo = math.atan2(dy, dx) + self.desvio
+        alcance = self.radio + objetivo.radio * 0.8
+        if dx * dx + dy * dy < alcance * alcance:
+            self.objetivo = None
+            self.atrapar(objetivo, mundo)
+
+    def moverse(self, dt, mundo):
+        """Gira hacia el rumbo y avanza a brazadas, como una medusa."""
+        impulso = self.impulso
+        diferencia = (self.rumbo - self.direccion + math.pi) % math.tau - math.pi
+        giro = ajustes.GIRO_CRIATURA * dt * max(1, impulso) * min(1, impulso * 2)
+        self.direccion += max(-giro, min(giro, diferencia))
+
+        # Frena en las curvas cerradas para no quedarse dando vueltas
+        self.esfuerzo = impulso * max(0.15, math.cos(diferencia))
+        self.nado += dt * (2.5 + 5 * self.esfuerzo)
+        avance = self.velocidad * self.esfuerzo * (1 + 0.35 * math.sin(self.nado))
+        corriente_x, corriente_y = mundo.ambiente.corriente(self.posicion.x, self.posicion.y)
+
+        x = self.posicion.x + dt * (
+            math.cos(self.direccion) * avance + self.empuje[0] + corriente_x * 0.6)
+        y = self.posicion.y + dt * (
+            math.sin(self.direccion) * avance + self.empuje[1] + corriente_y * 0.6)
+        margen = self.radio_adulto
+        self.posicion.x = max(margen, min(mundo.ancho - margen, x))
+        self.posicion.y = max(margen, min(mundo.alto - margen, y))
 
     # --- Alimentarse ---
 
-    def toca(self, alimento):
-        distancia = self.posicion.distance_to(alimento.posicion)
-        return distancia < self.radio + alimento.radio * 0.8
+    def atrapar(self, planta, mundo):
+        self.empezar_a_absorber(planta, planta.valor_energetico, mundo)
 
     def empezar_a_absorber(self, alimento, energia, mundo):
         alimento.disponible = False
         self.absorcion = Absorcion(alimento, energia, alimento.posicion - self.posicion)
-        self.estado = "absorbiendo"
-        self.temblor = 1
+        self.pulso = 1
+        self.quedarse("absorbiendo", 0.2)
         mundo.avisar("comer" if alimento.especie == "planta" else "cazar", self)
 
     def absorber(self, dt):
-        """El alimento entra en la celula y se disuelve en energia."""
-        if not self.absorcion:
-            return
+        """El alimento entra en el cuerpo y se disuelve en energia."""
         absorcion = self.absorcion
         paso = min(dt / ajustes.SEGUNDOS_PARA_ABSORBER, 1 - absorcion.avance)
         absorcion.avance += paso
         absorcion.desplazamiento *= math.exp(-1.8 * dt)
-        self.energia = min(
-            ajustes.ENERGIA_MAXIMA,
-            self.energia + absorcion.energia * paso,
-        )
+        self.energia = min(ajustes.ENERGIA_MAXIMA, self.energia + absorcion.energia * paso)
         if absorcion.avance >= 1:
             self.absorcion = None
 
     # --- Reproducirse ---
 
     def reproducirse(self, dt, mundo):
-        """Division celular: se estira, se estrecha y se separa en dos."""
+        """Se desdobla en dos figuras que se reparten la energia."""
         if self.division is None:
             self.espera_division -= dt
-            lista = (
+            if (
                 self.espera_division <= 0
                 and self.energia >= ajustes.ENERGIA_PARA_DIVIDIRSE
                 and self.tamano >= 1
                 and not self.absorcion
                 and not self.amenaza
-                and mundo.hay_espacio_para(self)
-            )
-            if lista:
-                self.division = 0
+            ):
+                if mundo.hay_espacio_para(self):
+                    self.division = 0
+                    mundo.dividiendose += 1
+                else:
+                    self.espera_division = 3
             return
 
         self.division += dt / ajustes.SEGUNDOS_DIVIDIENDOSE
         if self.division < 1:
             return
 
-        # Las dos mitades salen hacia los lados
-        lado = _vector(self.direccion + math.pi / 2)
-        separacion = lado * self.separacion_al_dividirse(1)
+        lado = Vector2(self.radio * 0.9, 0).rotate_rad(self.direccion + math.pi / 2)
         self.division = None
+        mundo.dividiendose -= 1
         self.espera_division = _variar(self.segundos_entre_divisiones, 0.3)
         self.energia /= 2
         self.tamano = 0.7
         self.longevidad = _variar(ajustes.LONGEVIDAD, 0.25)
-        self.temblor = 1
+        self.pulso = 1
 
-        hija = type(self)(self.posicion + separacion, madre=self)
-        self.posicion -= separacion
+        hija = type(self)(self.posicion + lado, madre=self)
+        self.posicion -= lado
         hija.direccion = self.direccion + 0.8
         self.direccion -= 0.8
+        hija.pulso = 1
         mundo.nacer(hija)
-
-    def radio_al_dividirse(self, avance):
-        return self.radio * (1 - 0.3 * avance)
-
-    def separacion_al_dividirse(self, avance):
-        return self.radio_al_dividirse(avance) * 0.97 * avance
 
     # --- Energia y muerte ---
 
-    def consumir_energia(self, esfuerzo, dt):
+    def consumir_energia(self, dt):
         # Ser grande, veloz o de sentidos agudos tiene su precio
         cuerpo = 0.6 * self.proporcion("radio_adulto") + 0.2 * (
             self.proporcion("rango_olfato") + self.proporcion("rango_visual"))
-        nadar = esfuerzo * self.proporcion("velocidad") ** 2
+        nadar = self.esfuerzo * self.proporcion("velocidad") ** 2
         gasto = self.gasto * (
             ajustes.GASTO_REPOSO * cuerpo + ajustes.GASTO_MOVIMIENTO * nadar)
         self.energia = max(0, self.energia - gasto * dt)
 
         if self.energia <= 0:
-            self.vida = max(0, self.vida - ajustes.DANIO_POR_HAMBRE * dt)
+            self.vida -= ajustes.DANIO_POR_HAMBRE * dt
         elif self.longevidad <= 0:
-            # De vieja se apaga poco a poco
-            self.vida = max(0, self.vida - 12 * dt)
+            self.vida -= 12 * dt        # de viejo se apaga poco a poco
         elif self.energia > ajustes.ENERGIA_PARA_CURARSE:
             self.vida = min(ajustes.VIDA_MAXIMA, self.vida + ajustes.CURACION * dt)
 
@@ -392,6 +428,4 @@ class Organismo:
     def morir(self):
         self.vida = 0
         self.disponible = False
-        self.estado = "muerta"
-        self.olidos = []
-        self.vistos = []
+        self.estado = "muerto"
