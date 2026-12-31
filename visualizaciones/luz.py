@@ -69,7 +69,7 @@ class Luz:
         self.pantalla.blits(self.pendientes, False)
         self.pendientes.clear()
 
-    def resplandecer(self, fuerza, estela):
+    def resplandecer(self, fuerza, estela, manchas=()):
         """Suma encima la escena difuminada y la capa de estelas: todo lo claro
         irradia luz. Las dos se juntan a medio tamano y se amplian una vez."""
         self.volcar()
@@ -81,6 +81,8 @@ class Luz:
         nivel = int(255 * max(0, min(1, fuerza)))
         chica.fill((nivel, nivel, nivel), special_flags=pygame.BLEND_RGB_MULT)
         pygame.transform.smoothscale(chica, self.media.get_size(), self.media)
+        for imagen, lugar in manchas:
+            self.media.blit(imagen, lugar, special_flags=SUMAR)
         self.media.blit(estela, (0, 0), special_flags=SUMAR)
         self.pantalla.blit(pygame.transform.smoothscale(self.media, (ancho, alto)), (0, 0),
                            special_flags=SUMAR)

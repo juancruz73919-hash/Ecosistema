@@ -55,6 +55,12 @@ MUTACION_TONO = 0.02             # cuanto cambia su color
 MUTACION_DE_FORMA = 0.12         # probabilidad de nacer con otra figura
 LONGEVIDAD = 170                 # segundos que vive sin dividirse
 
+# --- Nidos y territorios ---
+NIDOS_MAXIMOS = 14
+RADIO_DE_NIDO = 130              # crece con cada miembro
+DISTANCIA_ENTRE_NIDOS = 330
+DISTANCIA_DE_RIVAL = 0.1         # diferencia de tono para ser intruso
+
 # --- Grupos ---
 PARENTESCO = 0.06                # diferencia de tono para ser de la familia
 FUERZA_DE_GRUPO = 0.9            # 0 las deja nadar solas
@@ -77,6 +83,29 @@ ENERGIA_POR_PRESA = 55
 GASTO_DEPREDADOR = 0.95          # comparado con una criatura
 SEGUNDOS_ENTRE_CAMADAS = 70
 
+# --- Superdepredador: enorme, raro, y solo caza depredadores ---
+GIGANTES_MAXIMOS = 2
+SEGUNDOS_PARA_EL_GIGANTE = 25    # cuanto tarda en llegar si no hay ninguno
+RADIO_GIGANTE = 44
+VELOCIDAD_GIGANTE = 62
+OLFATO_GIGANTE = 260
+VISTA_GIGANTE = 430
+SEGMENTOS_GIGANTE = 22
+ENERGIA_POR_DEPREDADOR = 45
+GASTO_GIGANTE = 0.6
+LONGEVIDAD_GIGANTE = 480
+SEGUNDOS_ENTRE_RUGIDOS = 16
+ALCANCE_DEL_RUGIDO = 420
+ALCANCE_DE_LOS_RAYOS = 190       # desde aqui arrastra a su presa
+COMIDAS_PARA_UN_HUEVO = 6
+SEGUNDOS_DE_INCUBACION = 40
+
+# --- Luminarias: dan luz y energia a cambio de proteccion ---
+CANTIDAD_LUMINARIAS = 40
+LUMINARIAS_MAXIMAS = 110
+SEGUNDOS_PARA_MULTIPLICARSE = 45
+ENERGIA_DE_LUMINARIA = 0.8       # por segundo, para su anfitriona
+
 # Si una especie desaparece, llega una nueva desde el borde
 SEGUNDOS_PARA_MIGRAR = 20
 TAMANO_DE_MIGRACION = 12
@@ -93,7 +122,21 @@ CRECIMIENTO_PLANTA = 8           # energia que gana por segundo hasta madurar
 PLANTAS_POR_CUERPO = 2
 SEGUNDOS_PARA_ABONAR = 6
 
+# --- Zonas ---
+CANTIDAD_OASIS = 3
+CANTIDAD_DESIERTOS = 2
+CANTIDAD_TOXICAS = 2
+DANIO_TOXICO = 9                 # vida por segundo, sin resistencia
+CALOR_DEL_DESIERTO = 0.7         # gasto extra, sin resistencia
+
+# --- Eventos ---
+SEGUNDOS_ENTRE_EVENTOS = 50
+DANIO_DE_PLAGA = 9               # vida por segundo
+SEGUNDOS_DE_PLAGA = 12
+
 # --- Ambiente ---
+SEGUNDOS_POR_ESTACION = 90
+VELOCIDAD_DEL_TIEMPO = 1
 SEGUNDOS_POR_DIA = 90            # un dia completo, con su noche
 VISTA_DE_NOCHE = 0.6             # de noche ven menos; el olfato no cambia
 FUERZA_CORRIENTE = 11            # pixeles por segundo
@@ -109,6 +152,12 @@ COLOR_VISTA = (0, 235, 255)
 TONOS_DE_FAMILIA = (0.47, 0.55, 0.65, 0.77)  # turquesa, celeste, azul, violeta
 TONO_MINIMO, TONO_MAXIMO = 0.45, 0.83        # el verde y el rojo estan ocupados
 COLOR_DEPREDADOR = (255, 30, 75)
+COLOR_GIGANTE = (255, 185, 45)
+COLOR_LUMINARIA = (255, 238, 210)
+COLOR_OASIS = (0, 170, 110)
+COLOR_DESIERTO = (190, 95, 20)
+COLOR_TOXICA = (130, 200, 0)
+COLOR_PLAGA = (200, 255, 0)
 COLOR_HAMBRE = (170, 70, 255)     # barra del panel
 COLOR_NUCLEO = (255, 255, 255)
 COLOR_PLANTA = (150, 255, 20)

@@ -1,3 +1,4 @@
+import itertools
 import math
 import random
 
@@ -8,6 +9,14 @@ from sistemas import sentidos
 
 # Figuras que puede heredar una criatura; el dibujo esta en formas.py
 FORMAS = ("poligonos", "rosa", "constelacion", "espiral", "nudo", "anillos")
+
+_siguiente_id = itertools.count(1)
+
+
+def continuar_numeracion(desde):
+    """Al abrir un mundo guardado, para no repetir identidades."""
+    global _siguiente_id
+    _siguiente_id = itertools.count(desde)
 
 
 def _variar(valor, margen):
@@ -34,6 +43,7 @@ class Organismo:
     especie = "criatura"
     formas = FORMAS
     gasto = 1
+    agilidad = 1                # que tan cerrado gira
     segundos_entre_divisiones = ajustes.SEGUNDOS_ENTRE_DIVISIONES
 
     # Rasgos que se heredan, con su valor tipico
@@ -45,6 +55,8 @@ class Organismo:
     }
 
     def __init__(self, posicion, madre=None):
+        self.id = next(_siguiente_id)
+        self.madre = madre.id if madre else None
         self.posicion = Vector2(posicion)
         self.direccion = random.uniform(-math.pi, math.pi)
 
@@ -66,6 +78,9 @@ class Organismo:
             self.energia = madre.energia
             self.tamano = madre.tamano
             self.generacion = madre.generacion + 1
+            self.resistencia_toxica = self._heredar(madre.resistencia_toxica)
+            self.resistencia_calor = self._heredar(madre.resistencia_calor)
+            self.nido = madre.nido
         else:
             self.tono = random.choice(ajustes.TONOS_DE_FAMILIA)
             self.forma = random.choice(self.formas)
@@ -73,6 +88,14 @@ class Organismo:
             self.energia = random.uniform(50, 90)
             self.tamano = 1
             self.generacion = 1
+            self.resistencia_toxica = random.uniform(0, 0.4)
+            self.resistencia_calor = random.uniform(0, 0.4)
+            self.nido = None
+
+        self.simbionte = None       # la luminaria que la acompana
+        self.infeccion = 0          # segundos que le quedan de plaga
+        self.inmunidad = 0
+        self.gasto_zona = 1
 
         self.angulo_visual = math.radians(ajustes.ANGULO_VISUAL)
         self.vida = ajustes.VIDA_MAXIMA
@@ -109,6 +132,10 @@ class Organismo:
         self.pulso = 0              # destello al comer o dividirse
         self.fase = random.uniform(0, math.tau)
         self.semilla = random.randrange(1_000_000)
+
+    @staticmethod
+    def _heredar(resistencia):
+        return max(0, min(1, resistencia + random.uniform(-0.1, 0.1)))
 
     @property
     def radio(self):
@@ -150,12 +177,58 @@ class Organismo:
 
     def pensar(self, dt, mundo):
         self.olidos, self.vistos = sentidos.percibir(
-            self, self.que_le_interesa(mundo), mundo.ambiente.alcance_visual())
+            self, self.que_le_interesa(mundo), self.alcance_visual(mundo))
+        zona = self.vivir_en_zona(dt, mundo)
+        if self.infeccion > 0 or self.inmunidad > 0:
+            self.pasar_plaga(dt)
         self.sentir(dt, mundo)
         self.objetivo = self.pariente = None
         self.desvio = 0
         self.decidir(mundo)
+        if zona and zona.tipo == "toxica":
+            self.salir_de_lo_toxico(zona)
         self.separarse()
+
+    def alcance_visual(self, mundo):
+        # Con una luminaria al lado, la noche no la afecta
+        return 1.1 if self.simbionte else mundo.ambiente.alcance_visual()
+
+    def vivir_en_zona(self, dt, mundo):
+        """Los desiertos cansan y lo toxico hiere, salvo a quien heredo
+        resistencia. Asi cada familia se adapta al lugar donde vive."""
+        zona = mundo.zonas.en(self.posicion.x, self.posicion.y)
+        self.gasto_zona = 1
+        if zona:
+            if zona.tipo == "desierto":
+                self.gasto_zona += ajustes.CALOR_DEL_DESIERTO * (1 - self.resistencia_calor)
+            elif zona.tipo == "toxica":
+                self.vida -= ajustes.DANIO_TOXICO * (1 - self.resistencia_toxica) ** 2 * dt
+        return zona
+
+    def salir_de_lo_toxico(self, zona):
+        if self.resistencia_toxica < 0.6 and self.vida < 85 and not self.absorcion:
+            self.estado = "escapando del veneno"
+            self.objetivo = None
+            self.rumbo = math.atan2(self.posicion.y - zona.posicion.y,
+                                    self.posicion.x - zona.posicion.x)
+            self.impulso = max(self.impulso, 1.2)
+
+    def contagiar(self):
+        if self.infeccion <= 0 and self.inmunidad <= 0:
+            self.infeccion = ajustes.SEGUNDOS_DE_PLAGA
+
+    def pasar_plaga(self, dt):
+        self.inmunidad = max(0, self.inmunidad - dt)
+        if self.infeccion <= 0:
+            return
+        self.infeccion -= dt
+        self.vida -= ajustes.DANIO_DE_PLAGA * dt
+        if self.infeccion <= 0:
+            self.inmunidad = 60         # quien sobrevive queda protegida
+        for otra in self.olidos:
+            if (otra.especie == self.especie and random.random() < 0.3 * dt
+                    and otra.posicion.distance_to(self.posicion) < 45):
+                otra.contagiar()
 
     def que_le_interesa(self, mundo):
         if self.hambre > ajustes.HAMBRE_PARA_BUSCAR and not self.absorcion:
@@ -196,13 +269,48 @@ class Organismo:
             self.rumbo = math.atan2(self.posicion.y - self.amenaza.y,
                                     self.posicion.x - self.amenaza.x)
             self.impulso = 1 + (ajustes.IMPULSO_AL_HUIR - 1) * self.miedo
+            self.buscar_refugio(mundo)
             self.esquivar_pared(mundo)
         elif self.division is not None:
             self.quedarse("dividiéndose", 0.05)
         elif self.absorcion:
             self.quedarse("absorbiendo", 0.2)
-        elif not self.buscar_comida():
+        elif not self.buscar_comida() and not self.defender_nido():
             self.explorar(mundo)
+
+    def buscar_refugio(self, mundo):
+        """El superdepredador no come criaturas: huyen hacia el, porque asusta
+        a quien las persigue."""
+        for gigante in mundo.gigantes:
+            hacia = gigante.posicion - self.posicion
+            if 90 < hacia.length() < 420:
+                self.estado = "buscando refugio"
+                self.rumbo = math.atan2(
+                    math.sin(self.rumbo) + hacia.y / hacia.length() * 1.1,
+                    math.cos(self.rumbo) + hacia.x / hacia.length() * 1.1)
+                return
+
+    def defender_nido(self):
+        """Echa de su territorio a las criaturas de otras familias."""
+        nido = self.nido
+        if not nido or self.energia < 45 or not nido.contiene(self.posicion):
+            return False
+        for otra in self.vistos:
+            if (otra.especie == "criatura" and otra.disponible
+                    and abs(otra.tono - self.tono) > ajustes.DISTANCIA_DE_RIVAL
+                    and nido.contiene(otra.posicion)):
+                self.estado = "defendiendo su nido"
+                self.rumbo = sentidos.angulo_hacia(self, otra)
+                self.impulso = 1.4
+                distancia = self.posicion.distance_to(otra.posicion)
+                if distancia < self.radio + otra.radio + 14 and otra.miedo < 0.4:
+                    otra.miedo = 0.7
+                    otra.amenaza = Vector2(self.posicion)
+                    otra.energia = max(0, otra.energia - 3)
+                    nido.defensa = 1
+                    self.pulso = 0.6
+                return True
+        return False
 
     def quedarse(self, estado, impulso):
         self.estado = estado
@@ -235,7 +343,24 @@ class Organismo:
         self.rumbo = self.direccion + paseo * 0.35
         self.impulso = 0.6 + 0.5 * self.hambre
         self.nadar_en_grupo()
+        self.volver_al_nido(mundo)
         self.volver_adentro(mundo)
+
+    def volver_al_nido(self, mundo):
+        if self.nido and self.nido not in mundo.nidos.lista:
+            self.nido = None
+        if not self.nido:
+            self.nido = mundo.nidos.buscar_o_fundar(self)
+            return
+        hacia = self.nido.posicion - self.posicion
+        distancia = hacia.length()
+        if distancia > 700 or abs(self.nido.tono - self.tono) > ajustes.PARENTESCO * 1.5:
+            self.nido = None        # se fue muy lejos, o su linaje ya cambio
+        elif distancia > self.nido.radio * 0.8:
+            self.estado = "volviendo al nido"
+            self.rumbo = math.atan2(
+                math.sin(self.rumbo) + hacia.y / distancia * 0.9,
+                math.cos(self.rumbo) + hacia.x / distancia * 0.9)
 
     def es_familia(self, otro):
         return (otro.especie == self.especie
@@ -325,7 +450,7 @@ class Organismo:
         """Gira hacia el rumbo y avanza a brazadas, como una medusa."""
         impulso = self.impulso
         diferencia = (self.rumbo - self.direccion + math.pi) % math.tau - math.pi
-        giro = ajustes.GIRO_CRIATURA * dt * max(1, impulso) * min(1, impulso * 2)
+        giro = self.agilidad * ajustes.GIRO_CRIATURA * dt * max(1, impulso) * min(1, impulso * 2)
         self.direccion += max(-giro, min(giro, diferencia))
 
         # Frena en las curvas cerradas para no quedarse dando vueltas
@@ -411,7 +536,7 @@ class Organismo:
         cuerpo = 0.6 * self.proporcion("radio_adulto") + 0.2 * (
             self.proporcion("rango_olfato") + self.proporcion("rango_visual"))
         nadar = self.esfuerzo * self.proporcion("velocidad") ** 2
-        gasto = self.gasto * (
+        gasto = self.gasto * self.gasto_zona * (
             ajustes.GASTO_REPOSO * cuerpo + ajustes.GASTO_MOVIMIENTO * nadar)
         self.energia = max(0, self.energia - gasto * dt)
 

@@ -8,6 +8,7 @@ import math
 
 import pygame
 
+from configuracion import ajustes
 from visualizaciones.luz import SUMAR, atenuar, color_de_tono
 
 CUADROS = 20            # imagenes por animacion
@@ -248,18 +249,25 @@ PALETA = {}
 def color_de(organismo):
     """Cada familia tiene su color, que cambia poco a poco al heredarse.
     Se apaga y titila con el hambre, y palidece con el miedo."""
+    if organismo.especie == "luminaria":
+        return atenuar(ajustes.COLOR_LUMINARIA, max(1, round(organismo.vida * 4)) / 4)
+    if organismo.especie == "superdepredador":
+        return ajustes.COLOR_GIGANTE
     brillo = 0.35 + 0.65 * organismo.vida / 100
     if organismo.energia < 40:
         brillo *= 0.75 + 0.25 * math.sin(organismo.edad * 7)
     # Pocos niveles distintos, para reutilizar las imagenes ya tenidas
     nivel = max(1, round(brillo * 4))
-    if organismo.especie == "depredador":
+    if organismo.infeccion > 0:
+        clave = -2, 0, nivel        # la plaga le roba su color
+    elif organismo.especie == "depredador":
         clave = -1, 0, nivel
     else:
         clave = round(organismo.tono * 48), round(organismo.miedo * 2), nivel
     color = PALETA.get(clave)
     if color is None:
         tono, miedo, _ = clave
-        base = (255, 30, 75) if tono < 0 else color_de_tono(tono / 48, 1 - 0.2 * miedo)
+        base = (ajustes.COLOR_PLAGA if tono == -2 else ajustes.COLOR_DEPREDADOR if tono == -1
+                else color_de_tono(tono / 48, 1 - 0.2 * miedo))
         color = PALETA[clave] = atenuar(base, nivel / 4)
     return color

@@ -1,3 +1,5 @@
+from pygame import Vector2
+
 from configuracion import ajustes
 from entidades.organismo import Organismo
 from sistemas import sentidos
@@ -26,11 +28,20 @@ class Depredador(Organismo):
 
     def que_le_interesa(self, mundo):
         if self.hambre > ajustes.HAMBRE_PARA_CAZAR and not self.absorcion:
-            return mundo.mapa_criaturas, mundo.mapa_depredadores
-        return (mundo.mapa_depredadores,)
+            return mundo.mapa_criaturas, mundo.mapa_depredadores, mundo.mapa_gigantes
+        return mundo.mapa_depredadores, mundo.mapa_gigantes
 
     def sentir(self, dt, mundo):
-        """No le teme a nada; lo que siente es el cansancio."""
+        """Solo le teme al superdepredador. Tambien siente el cansancio."""
+        gigante = sentidos.mas_cercano(self, self.olidos + self.vistos, "superdepredador")
+        if gigante:
+            self.miedo = 1
+            self.amenaza = Vector2(gigante.posicion)
+        else:
+            self.miedo = max(0, self.miedo - dt / ajustes.SEGUNDOS_DE_MIEDO)
+            if self.miedo == 0:
+                self.amenaza = None
+
         if self.estado == "atacando":
             self.aliento = max(0, self.aliento - dt / ajustes.SEGUNDOS_DE_ALIENTO)
             if self.aliento == 0:
@@ -42,6 +53,15 @@ class Depredador(Organismo):
 
     def nadar_en_grupo(self):
         pass        # caza en solitario
+
+    def buscar_refugio(self, mundo):
+        pass
+
+    def defender_nido(self):
+        return False
+
+    def volver_al_nido(self, mundo):
+        pass
 
     def buscar_comida(self):
         if self.cansado or self.hambre <= ajustes.HAMBRE_PARA_CAZAR:

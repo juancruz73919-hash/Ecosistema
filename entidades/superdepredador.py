@@ -1,0 +1,162 @@
+import math
+import random
+
+from pygame import Vector2
+
+from configuracion import ajustes
+from entidades.organismo import Organismo
+from sistemas import sentidos
+
+
+class Superdepredador(Organismo):
+    """Una serpiente enorme de luz, rara, que caza a los depredadores.
+
+    Rastrea a su presa por todo el mundo, la arrastra con rayos y se la traga;
+    la energia recorre su cuerpo. Su rugido espanta a los depredadores, y por eso
+    las criaturas se refugian a su lado. Si come bastante, pone un huevo."""
+
+    especie = "superdepredador"
+    formas = ("leviatan",)
+    gasto = ajustes.GASTO_GIGANTE
+    agilidad = 0.5
+
+    rasgos = {
+        "velocidad": ajustes.VELOCIDAD_GIGANTE,
+        "radio_adulto": ajustes.RADIO_GIGANTE,
+        "rango_olfato": ajustes.OLFATO_GIGANTE,
+        "rango_visual": ajustes.VISTA_GIGANTE,
+    }
+
+    def __init__(self, posicion, madre=None):
+        super().__init__(posicion, madre)
+        self.angulo_visual = math.radians(150)
+        self.longevidad = ajustes.LONGEVIDAD_GIGANTE * random.uniform(0.85, 1.15)
+        self.aliento = 1
+        self.cansado = False
+        self.comidas = 0            # desde el ultimo huevo
+        self.tragados = 0           # en toda su vida
+        self.espera_rugido = 6
+        self.rugido = 0             # onda que se expande, de 1 a 0
+        self.ondas = []             # energia que baja por el cuerpo
+        self.boca = 0               # cuanto abre las mandibulas
+        self.cuerpo = [Vector2(self.posicion) for _ in range(ajustes.SEGMENTOS_GIGANTE)]
+
+    def grosor(self, i):
+        """Radio de cada segmento: ancho tras la cabeza y fino en la cola."""
+        f = i / len(self.cuerpo)
+        return self.radio * (0.78 * (1 - f) ** 0.8 + 0.08 + 0.12 * math.sin(f * math.pi))
+
+    def actualizar(self, dt, mundo):
+        super().actualizar(dt, mundo)
+        self.arrastrar_cuerpo()
+        self.rugido = max(0, self.rugido - dt / 1.8)
+        self.ondas = [onda + 0.55 * dt for onda in self.ondas if onda < 1.1]
+
+        abre = 0
+        presa = self.objetivo
+        if presa and presa.disponible:
+            distancia = self.posicion.distance_to(presa.posicion)
+            if distancia < ajustes.ALCANCE_DE_LOS_RAYOS and self.estado == "atacando":
+                # Los rayos arrastran a la presa hacia su boca
+                abre = 1
+                presa.posicion += (self.posicion - presa.posicion) * (
+                    min(1, 85 * dt / max(1, distancia)))
+        self.boca += (abre - self.boca) * min(1, 6 * dt)
+
+    def arrastrar_cuerpo(self):
+        """Cada segmento sigue al anterior, como los eslabones de una cadena."""
+        delante = self.posicion
+        for i, segmento in enumerate(self.cuerpo):
+            separacion = self.radio * (0.62 if i else 0.75) * (1 - 0.35 * i / len(self.cuerpo))
+            hacia = segmento - delante
+            distancia = hacia.length()
+            if distancia > separacion:
+                segmento.update(delante + hacia * (separacion / distancia))
+            delante = segmento
+
+    # --- Sentir y decidir ---
+
+    def que_le_interesa(self, mundo):
+        return (mundo.mapa_depredadores,)
+
+    def alcance_visual(self, mundo):
+        return 1        # brilla tanto que la noche no existe para el
+
+    def vivir_en_zona(self, dt, mundo):
+        return None     # nada del entorno lo afecta
+
+    def contagiar(self):
+        pass
+
+    def sentir(self, dt, mundo):
+        self.espera_rugido -= dt
+        if self.espera_rugido <= 0 and self.olidos + self.vistos:
+            self.rugir(mundo)
+
+        if self.estado == "atacando":
+            self.aliento = max(0, self.aliento - dt / 4)
+            self.cansado = self.cansado or self.aliento == 0
+        else:
+            self.aliento = min(1, self.aliento + dt / 6)
+            self.cansado = self.cansado and self.aliento < 1
+
+    def rugir(self, mundo):
+        self.espera_rugido = ajustes.SEGUNDOS_ENTRE_RUGIDOS * random.uniform(0.8, 1.3)
+        self.rugido = 1
+        mundo.avisar("rugido", self)
+        for depredador in mundo.depredadores:
+            if self.posicion.distance_to(depredador.posicion) < ajustes.ALCANCE_DEL_RUGIDO:
+                depredador.miedo = 1
+                depredador.amenaza = Vector2(self.posicion)
+
+    def buscar_comida(self):
+        self.presa_lejana = None
+        if self.cansado or self.hambre < 0.3:
+            return False
+        presa = sentidos.mas_cercano(self, self.vistos + self.olidos, "depredador")
+        if not presa:
+            return False
+        cerca = self.posicion.distance_to(presa.posicion) < 300
+        self.estado = "atacando" if cerca else "acechando"
+        self.impulso = 2.1 if cerca else 1.1
+        self.objetivo = presa
+        return True
+
+    def explorar(self, mundo):
+        """Patrulla en curvas amplias. Con hambre, rastrea a la presa mas
+        cercana aunque este en la otra punta del mundo."""
+        self.estado = "patrullando"
+        self.rumbo = self.direccion + 0.5 * math.sin(self.edad * 0.35 + self.fase)
+        self.impulso = 0.7
+        if self.cansado:
+            self.estado = "descansando"
+            self.impulso = 0.4
+        elif self.hambre > 0.4 and mundo.depredadores:
+            presa = min(mundo.depredadores,
+                        key=lambda d: d.posicion.distance_squared_to(self.posicion))
+            self.estado = "rastreando"
+            self.rumbo = sentidos.angulo_hacia(self, presa)
+            self.impulso = 1
+        self.volver_adentro(mundo)
+
+    def defender_nido(self):
+        return False
+
+    def separarse(self):
+        pass
+
+    # --- Comer y reproducirse ---
+
+    def atrapar(self, presa, mundo):
+        self.comidas += 1
+        self.tragados += 1
+        self.ondas.append(0)
+        mundo.devorados += 1
+        self.empezar_a_absorber(presa, ajustes.ENERGIA_POR_DEPREDADOR, mundo)
+
+    def reproducirse(self, dt, mundo):
+        """No se divide: pone un huevo cuando ha comido bastante."""
+        if (self.comidas >= ajustes.COMIDAS_PARA_UN_HUEVO and self.energia > 60
+                and len(mundo.gigantes) + len(mundo.huevos) < ajustes.GIGANTES_MAXIMOS):
+            self.comidas = 0
+            mundo.poner_huevo(self.cuerpo[-1], self)

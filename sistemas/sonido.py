@@ -29,6 +29,9 @@ class Sonido:
             "dividir": [self._tono((nota, nota * 1.5), 1.2, 0.45) for nota in NOTAS[:4]],
             "morir": [self._tono((nota / 2,), 1.5, 0.5, caida=0.35) for nota in NOTAS[:4]],
             "cazar": [self._tono((70, 105), 0.8, 0.9, caida=0.4)],
+            "rugido": [self._tono((41, 55, 82.5), 2.6, 1, caida=0.5)],
+            "trueno": [self._estruendo(1.6, 0.7)],
+            "impacto": [self._estruendo(2.6, 1)],
             "alerta": [self._tono((1046.5, 1318.5), 0.3, 0.22)],
         }
 
@@ -48,6 +51,17 @@ class Sonido:
                 for f in frecuencias
             ) / (1.25 * len(frecuencias))
             muestras.append(int(32000 * fuerza * envolvente * onda))
+        return pygame.mixer.Sound(buffer=muestras.tobytes())
+
+    def _estruendo(self, segundos, fuerza):
+        """Ruido grave que se apaga, como un trueno lejano."""
+        cantidad = int(22050 * segundos)
+        muestras = array("h")
+        grave = 0
+        for i in range(cantidad):
+            grave += (random.uniform(-1, 1) - grave) * 0.06
+            muestras.append(int(32000 * fuerza * max(-1, min(1, grave * 4))
+                                * (1 - i / cantidad) ** 2))
         return pygame.mixer.Sound(buffer=muestras.tobytes())
 
     def actualizar(self, sucesos, dt):
