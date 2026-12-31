@@ -18,7 +18,7 @@ class Alimento:
 
     @property
     def radio(self):
-        return 4 + 9 * self.valor_energetico / self.valor_maximo
+        return 3 + 6 * self.valor_energetico / self.valor_maximo
 
     def actualizar(self, dt, mundo):
         self.edad += dt
@@ -27,4 +27,6 @@ class Alimento:
             self.valor_energetico + ajustes.CRECIMIENTO_PLANTA * mundo.fertilidad() * dt,
         )
         # Flota con la corriente
-        self.posicion += mundo.ambiente.corriente(*self.posicion) * dt
+        vx, vy = mundo.ambiente.corriente(*self.posicion)
+        self.posicion.x += vx * dt
+        self.posicion.y += vy * dt

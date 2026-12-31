@@ -1,3 +1,5 @@
+from pygame import Vector2
+
 from configuracion import ajustes
 from entidades.organismo import Organismo
 from sistemas import sentidos
@@ -8,6 +10,7 @@ class Depredador(Organismo):
     Se cansa rapido: si la presa aguanta la carrera, se salva."""
 
     especie = "depredador"
+    formas = ("estrella", "vortice")
     gasto = ajustes.GASTO_DEPREDADOR
     segundos_entre_divisiones = ajustes.SEGUNDOS_ENTRE_CAMADAS
 
@@ -16,18 +19,29 @@ class Depredador(Organismo):
         "radio_adulto": ajustes.RADIO_DEPREDADOR,
         "rango_olfato": ajustes.OLFATO_DEPREDADOR,
         "rango_visual": ajustes.VISTA_DEPREDADOR,
-        "lobulos": 7,
-        "relieve": 0.12,
     }
 
     def __init__(self, posicion, madre=None):
         super().__init__(posicion, madre)
         self.aliento = 1
         self.cansado = False
-        self.presa = None       # a quien persigue ahora
+
+    def que_le_interesa(self, mundo):
+        if self.hambre > ajustes.HAMBRE_PARA_CAZAR and not self.absorcion:
+            return mundo.mapa_criaturas, mundo.mapa_depredadores, mundo.mapa_gigantes
+        return mundo.mapa_depredadores, mundo.mapa_gigantes
 
     def sentir(self, dt, mundo):
-        """No le teme a nada; lo que siente es el cansancio."""
+        """Solo le teme al superdepredador. Tambien siente el cansancio."""
+        gigante = sentidos.mas_cercano(self, self.olidos + self.vistos, "superdepredador")
+        if gigante:
+            self.miedo = 1
+            self.amenaza = Vector2(gigante.posicion)
+        else:
+            self.miedo = max(0, self.miedo - dt / ajustes.SEGUNDOS_DE_MIEDO)
+            if self.miedo == 0:
+                self.amenaza = None
+
         if self.estado == "atacando":
             self.aliento = max(0, self.aliento - dt / ajustes.SEGUNDOS_DE_ALIENTO)
             if self.aliento == 0:
@@ -37,33 +51,36 @@ class Depredador(Organismo):
             if self.aliento == 1:
                 self.cansado = False
 
-    def es_familia(self, otro):
-        return False        # caza en solitario
+    def nadar_en_grupo(self):
+        pass        # caza en solitario
 
-    def decidir(self, dt, mundo):
-        self.presa = None
-        if self.division is not None:
-            self.estado = "dividiéndose"
-            return self.direccion, 0.05
-        if self.absorcion:
-            self.estado = "absorbiendo"
-            return self.direccion, 0.15
+    def buscar_refugio(self, mundo):
+        pass
 
-        if self.hambre > ajustes.HAMBRE_PARA_CAZAR:
-            presa = sentidos.mas_cercano(self, self.vistos + self.olidos, "criatura")
-            if presa and self.toca(presa):
-                mundo.cazar(presa)
-                self.empezar_a_absorber(presa, ajustes.ENERGIA_POR_PRESA, mundo)
-                return self.direccion, 0.15
-            if presa and not self.cansado:
-                self.presa = presa
-                rumbo = sentidos.angulo_hacia(self, presa)
-                cerca = self.posicion.distance_to(presa.posicion) < ajustes.DISTANCIA_DE_ATAQUE
-                self.estado = "atacando" if cerca else "acechando"
-                return rumbo, ajustes.IMPULSO_AL_ATACAR if cerca else 0.8
+    def defender_nido(self):
+        return False
 
-        rumbo, impulso = self.explorar(dt)
+    def volver_al_nido(self, mundo):
+        pass
+
+    def buscar_comida(self):
+        if self.cansado or self.hambre <= ajustes.HAMBRE_PARA_CAZAR:
+            return False
+        presa = sentidos.mas_cercano(self, self.vistos + self.olidos, "criatura")
+        if not presa:
+            return False
+        cerca = self.posicion.distance_to(presa.posicion) < ajustes.DISTANCIA_DE_ATAQUE
+        self.estado = "atacando" if cerca else "acechando"
+        self.impulso = ajustes.IMPULSO_AL_ATACAR if cerca else 0.8
+        self.objetivo = presa
+        return True
+
+    def explorar(self, mundo):
+        super().explorar(mundo)
         if self.cansado:
             self.estado = "descansando"
-            impulso = 0.4
-        return rumbo, impulso
+            self.impulso = 0.4
+
+    def atrapar(self, presa, mundo):
+        mundo.cazadas += 1
+        self.empezar_a_absorber(presa, ajustes.ENERGIA_POR_PRESA, mundo)

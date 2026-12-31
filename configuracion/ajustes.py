@@ -1,26 +1,34 @@
-ANCHO_VENTANA = 700
+ANCHO_VENTANA = 1200
 ALTO_VENTANA = 700
+
+# El mundo es mas grande que la ventana: se recorre con la camara
+ANCHO_MUNDO = 3000
+ALTO_MUNDO = 1750
+ZOOM_INICIAL = 0.75
+ZOOM_MAXIMO = 3
+
+# Tope de seres vivos a la vez, sumando criaturas y depredadores
+SERES_MAXIMOS = 1000
 
 FPS = 60
 
 TITULO = "Ecosistema"
 
 # --- Criaturas (las que comen plantas) ---
-CANTIDAD_CRIATURAS = 16
-CRIATURAS_MAXIMAS = 40           # tope para que no se ponga lento
+CANTIDAD_CRIATURAS = 400
 VIDA_MAXIMA = 100
 ENERGIA_MAXIMA = 100
-RADIO_CRIATURA = 17
+RADIO_CRIATURA = 12
 VELOCIDAD_CRIATURA = 55          # pixeles por segundo
 GIRO_CRIATURA = 3.5              # radianes por segundo
 VARIACION_INDIVIDUAL = 0.2       # los primeros nacen hasta un 20 % distintos
 
 # Olfato: detecta en todas las direcciones, pero cerca y con poca precision
-RANGO_OLFATO = 95
+RANGO_OLFATO = 75
 # Vista: llega mas lejos y es exacta, pero solo ve hacia adelante
-RANGO_VISUAL = 170
+RANGO_VISUAL = 140
 ANGULO_VISUAL = 100              # apertura total en grados
-SEGUNDOS_ENTRE_PERCEPCIONES = 0.1
+SEGUNDOS_ENTRE_PERCEPCIONES = 0.2
 
 GASTO_REPOSO = 1.0               # energia por segundo solo por existir
 GASTO_MOVIMIENTO = 1.6           # energia extra por segundo a velocidad normal
@@ -39,12 +47,19 @@ SEGUNDOS_PARA_ABSORBER = 2.5
 
 # Reproduccion: la celula se divide en dos y reparte su energia
 ENERGIA_PARA_DIVIDIRSE = 85
-SEGUNDOS_ENTRE_DIVISIONES = 24
+SEGUNDOS_ENTRE_DIVISIONES = 20
 SEGUNDOS_DIVIDIENDOSE = 2.5
 SEGUNDOS_PARA_CRECER = 12
 MUTACION = 0.1                   # cuanto puede cambiar cada hija
 MUTACION_TONO = 0.02             # cuanto cambia su color
+MUTACION_DE_FORMA = 0.12         # probabilidad de nacer con otra figura
 LONGEVIDAD = 170                 # segundos que vive sin dividirse
+
+# --- Nidos y territorios ---
+NIDOS_MAXIMOS = 14
+RADIO_DE_NIDO = 130              # crece con cada miembro
+DISTANCIA_ENTRE_NIDOS = 330
+DISTANCIA_DE_RIVAL = 0.1         # diferencia de tono para ser intruso
 
 # --- Grupos ---
 PARENTESCO = 0.06                # diferencia de tono para ser de la familia
@@ -52,38 +67,76 @@ FUERZA_DE_GRUPO = 0.9            # 0 las deja nadar solas
 SEGUNDOS_DE_ALERTA = 0.7         # lo que dura el destello de peligro
 
 # --- Depredadores ---
-CANTIDAD_DEPREDADORES = 2
-DEPREDADORES_MAXIMOS = 4
-PRESAS_POR_DEPREDADOR = 7        # con menos presas que esto no se dividen
-RADIO_DEPREDADOR = 23
+CANTIDAD_DEPREDADORES = 20
+DEPREDADORES_MAXIMOS = 36
+PRESAS_POR_DEPREDADOR = 20       # con menos presas que esto no se dividen
+RADIO_DEPREDADOR = 17
 VELOCIDAD_DEPREDADOR = 50
-OLFATO_DEPREDADOR = 120
-VISTA_DEPREDADOR = 200
+OLFATO_DEPREDADOR = 95
+VISTA_DEPREDADOR = 180
 HAMBRE_PARA_CAZAR = 0.45
 IMPULSO_AL_ATACAR = 2.1
-DISTANCIA_DE_ATAQUE = 130
+DISTANCIA_DE_ATAQUE = 110
 SEGUNDOS_DE_ALIENTO = 2.2        # cuanto aguanta corriendo
 SEGUNDOS_DE_DESCANSO = 5         # cuanto tarda en recuperar el aliento
 ENERGIA_POR_PRESA = 55
 GASTO_DEPREDADOR = 0.95          # comparado con una criatura
 SEGUNDOS_ENTRE_CAMADAS = 70
 
+# --- Superdepredador: enorme, raro, y solo caza depredadores ---
+GIGANTES_MAXIMOS = 2
+SEGUNDOS_PARA_EL_GIGANTE = 25    # cuanto tarda en llegar si no hay ninguno
+RADIO_GIGANTE = 44
+VELOCIDAD_GIGANTE = 62
+OLFATO_GIGANTE = 260
+VISTA_GIGANTE = 430
+SEGMENTOS_GIGANTE = 22
+ENERGIA_POR_DEPREDADOR = 45
+GASTO_GIGANTE = 0.6
+LONGEVIDAD_GIGANTE = 480
+SEGUNDOS_ENTRE_RUGIDOS = 16
+ALCANCE_DEL_RUGIDO = 420
+ALCANCE_DE_LOS_RAYOS = 190       # desde aqui arrastra a su presa
+COMIDAS_PARA_UN_HUEVO = 6
+SEGUNDOS_DE_INCUBACION = 40
+
+# --- Luminarias: dan luz y energia a cambio de proteccion ---
+CANTIDAD_LUMINARIAS = 40
+LUMINARIAS_MAXIMAS = 110
+SEGUNDOS_PARA_MULTIPLICARSE = 45
+ENERGIA_DE_LUMINARIA = 0.8       # por segundo, para su anfitriona
+
 # Si una especie desaparece, llega una nueva desde el borde
 SEGUNDOS_PARA_MIGRAR = 20
-MINIMO_DE_CRIATURAS = 4
+TAMANO_DE_MIGRACION = 12
+MINIMO_DE_CRIATURAS = 30
 
 # --- Plantas ---
-PLANTAS_INICIALES = 22
-PLANTAS_MAXIMAS = 40
-SEGUNDOS_ENTRE_PLANTAS = 0.65
-ENERGIA_PLANTA = 40
+PLANTAS_INICIALES = 500
+PLANTAS_MAXIMAS = 900
+PLANTAS_POR_SEGUNDO = 42
+ENERGIA_PLANTA = 45
 CRECIMIENTO_PLANTA = 8           # energia que gana por segundo hasta madurar
 
 # Al morir, el cuerpo abona el suelo y ahi brotan plantas
 PLANTAS_POR_CUERPO = 2
 SEGUNDOS_PARA_ABONAR = 6
 
+# --- Zonas ---
+CANTIDAD_OASIS = 3
+CANTIDAD_DESIERTOS = 2
+CANTIDAD_TOXICAS = 2
+DANIO_TOXICO = 9                 # vida por segundo, sin resistencia
+CALOR_DEL_DESIERTO = 0.7         # gasto extra, sin resistencia
+
+# --- Eventos ---
+SEGUNDOS_ENTRE_EVENTOS = 50
+DANIO_DE_PLAGA = 9               # vida por segundo
+SEGUNDOS_DE_PLAGA = 12
+
 # --- Ambiente ---
+SEGUNDOS_POR_ESTACION = 90
+VELOCIDAD_DEL_TIEMPO = 1
 SEGUNDOS_POR_DIA = 90            # un dia completo, con su noche
 VISTA_DE_NOCHE = 0.6             # de noche ven menos; el olfato no cambia
 FUERZA_CORRIENTE = 11            # pixeles por segundo
@@ -99,7 +152,12 @@ COLOR_VISTA = (0, 235, 255)
 TONOS_DE_FAMILIA = (0.47, 0.55, 0.65, 0.77)  # turquesa, celeste, azul, violeta
 TONO_MINIMO, TONO_MAXIMO = 0.45, 0.83        # el verde y el rojo estan ocupados
 COLOR_DEPREDADOR = (255, 30, 75)
-COLOR_INTERIOR_DEPREDADOR = (255, 130, 30)
+COLOR_GIGANTE = (255, 185, 45)
+COLOR_LUMINARIA = (255, 238, 210)
+COLOR_OASIS = (0, 170, 110)
+COLOR_DESIERTO = (190, 95, 20)
+COLOR_TOXICA = (130, 200, 0)
+COLOR_PLAGA = (200, 255, 0)
 COLOR_HAMBRE = (170, 70, 255)     # barra del panel
 COLOR_NUCLEO = (255, 255, 255)
 COLOR_PLANTA = (150, 255, 20)
@@ -108,5 +166,5 @@ COLOR_TEXTO = (150, 190, 200)
 COLOR_PELIGRO = (255, 50, 90)
 
 # --- Brillo ---
-SEGUNDOS_DE_ESTELA = 1.6         # cuanto tarda en apagarse la luz que dejan
-FUERZA_RESPLANDOR = 0.4          # 0 lo quita, 1 es el maximo
+SEGUNDOS_DE_ESTELA = 2.6  # cuanto tarda en apagarse la luz que dejan
+FUERZA_RESPLANDOR = 0.6  # 0 lo quita, 1 es el maximo

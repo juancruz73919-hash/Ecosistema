@@ -1,0 +1,273 @@
+"""Figuras abstractas de luz. Cada una es una animacion que se repite.
+
+Se dibujan una sola vez en grande y en blanco; despues se achican, se tinen del
+color de cada ser vivo y se guardan. Asi dibujar uno cuesta casi nada, aunque
+haya mil en pantalla."""
+
+import math
+
+import pygame
+
+from configuracion import ajustes
+from visualizaciones.luz import SUMAR, atenuar, color_de_tono
+
+CUADROS = 20            # imagenes por animacion
+LADO = 144              # tamano de la imagen maestra
+CUERPO = 46             # radio de la figura dentro de ella
+FINO = 2                # se dibuja al doble y se reduce, para suavizar bordes
+
+VUELTA = math.tau
+C = LADO * FINO / 2     # centro del lienzo
+R = CUERPO * FINO       # radio en el lienzo
+
+
+def _polar(angulo, distancia):
+    return C + math.cos(angulo) * R * distancia, C + math.sin(angulo) * R * distancia
+
+
+class Trazo:
+    """Dos lienzos: lo que toma el color del ser vivo y lo que queda blanco."""
+
+    def __init__(self):
+        lado = LADO * FINO
+        self.tinta = pygame.Surface((lado, lado))
+        self.blanco = pygame.Surface((lado, lado))
+
+    def linea(self, puntos, ancho=5, fuerza=1, cerrada=False):
+        """Un tubo de neon: borde de color y un hilo blanco por dentro."""
+        nivel = int(255 * fuerza)
+        pygame.draw.lines(self.tinta, (nivel,) * 3, cerrada, puntos, ancho)
+        for punto in puntos:
+            pygame.draw.circle(self.tinta, (nivel,) * 3, punto, ancho / 2 - 0.5)
+        if ancho >= 4:
+            pygame.draw.lines(self.blanco, (int(nivel * 0.45),) * 3, cerrada, puntos, 2)
+
+    def relleno(self, puntos, fuerza):
+        pygame.draw.polygon(self.tinta, (int(255 * fuerza),) * 3, puntos)
+
+    def punto(self, lugar, radio, blancura=1):
+        pygame.draw.circle(self.tinta, (255, 255, 255), lugar, radio)
+        pygame.draw.circle(self.blanco, (int(255 * blancura),) * 3, lugar, radio * 0.6)
+
+
+# --- Criaturas ---
+# `n` es la simetria heredada y `f` el avance de la animacion, de 0 a 1.
+# Al llegar a 1 la figura coincide con la del 0, para que no se note el salto.
+
+def poligonos(t, n, f):
+    """Poligonos anidados que giran en sentidos opuestos."""
+    for capa, tamano in enumerate((1, 0.66, 0.34)):
+        giro = (f if capa % 2 == 0 else -f) * VUELTA / n
+        puntos = [_polar(giro + i * VUELTA / n, tamano) for i in range(n)]
+        if capa == 0:
+            t.relleno(puntos, 0.12)
+        t.linea(puntos, 6 - capa, 1 - capa * 0.12, True)
+        if capa < 2:
+            for punto in puntos:
+                t.punto(punto, 8 - capa * 2)
+
+
+def rosa(t, n, f):
+    """Flor matematica cuyos petalos respiran."""
+    aire = 0.10 * math.sin(f * VUELTA)
+    giro = f * VUELTA / n
+    for tamano, base, sentido in ((1, 0.30 + aire, 1), (0.5, 0.35 - aire, -1)):
+        puntos = []
+        for i in range(120):
+            a = i / 120 * VUELTA
+            petalo = base + (1 - base) * abs(math.cos(a * n / 2))
+            puntos.append(_polar(a + giro * sentido, tamano * petalo))
+        t.relleno(puntos, 0.12 if tamano == 1 else 0.3)
+        t.linea(puntos, 5, 1, True)
+    t.punto((C, C), 9)
+
+
+def constelacion(t, n, f):
+    """Estrellas unidas por hilos."""
+    fuera = [_polar((i + f) * VUELTA / n, 1) for i in range(n)]
+    dentro = [
+        _polar((i + 0.5 - f) * VUELTA / n, 0.5 + 0.08 * math.sin(f * VUELTA)) for i in range(n)]
+    for i in range(n):
+        t.linea((fuera[i], fuera[(i + 1) % n]), 3, 0.6)
+        t.linea((dentro[i], dentro[(i + 2) % n]), 3, 0.8)
+        cerca = min(dentro, key=lambda p: math.dist(p, fuera[i]))
+        t.linea((fuera[i], cerca), 3, 0.5)
+    for punto in fuera:
+        t.punto(punto, 10)
+    for punto in dentro:
+        t.punto(punto, 7)
+
+
+def espiral(t, n, f):
+    """Galaxia de puntos."""
+    brazos = 2 + n % 4
+    for brazo in range(brazos):
+        for i in range(15):
+            d = i / 14
+            a = (brazo + f) * VUELTA / brazos - d * (2.2 + n * 0.22)
+            t.punto(_polar(a, 0.12 + 0.88 * d), 9.5 - 5.5 * d, 1 - 0.5 * d)
+
+
+def nudo(t, n, f):
+    """Una sola linea que se cruza a si misma sin fin."""
+    vueltas = 2 if n % 2 else 3
+    petalos = n if n % vueltas else n + 1
+    puntos = []
+    for i in range(170):
+        u = i / 170 * VUELTA * vueltas
+        d = 0.62 + (0.33 + 0.05 * math.sin(f * VUELTA)) * math.cos(u * petalos / vueltas)
+        puntos.append(_polar(u + f * VUELTA / petalos, d))
+    t.linea(puntos, 5, 0.95, True)
+    # Una chispa por petalo recorre el nudo
+    for i in range(petalos):
+        t.punto(puntos[int((i + f) * 170 / petalos) % 170], 6)
+
+
+def anillos(t, n, f):
+    """Arcos concentricos partidos, como un radar."""
+    for capa, tamano in enumerate((1, 0.7, 0.4)):
+        partes = max(2, n - capa)
+        giro = (f if capa % 2 == 0 else -f) * VUELTA / partes
+        for i in range(partes):
+            inicio = giro + i * VUELTA / partes
+            arco = VUELTA / partes * 0.62
+            puntos = [_polar(inicio + arco * k / 9, tamano) for k in range(10)]
+            t.linea(puntos, 7 - capa, 1)
+            if capa == 0:
+                t.punto(puntos[-1], 7)
+    t.punto((C, C), 6 + 3 * math.sin(f * VUELTA) ** 2)
+
+
+# --- Depredadores: angulos y filos ---
+
+def estrella(t, n, f):
+    """Cristal de puntas largas que se abren y se cierran."""
+    abre = 0.06 * math.sin(f * VUELTA)
+    for tamano, hueco, sentido, ancho in ((1, 0.36 + abre, 1, 6), (0.62, 0.3 - abre, -1, 4)):
+        giro = sentido * f * VUELTA / n
+        puntos = []
+        for i in range(n):
+            puntos.append(_polar(giro + i * VUELTA / n, tamano))
+            puntos.append(_polar(giro + (i + 0.5) * VUELTA / n, tamano * hueco))
+        t.relleno(puntos, 0.22)
+        t.linea(puntos, ancho, 1, True)
+    for i in range(n):
+        t.punto(_polar((i + f) * VUELTA / n, 1), 6)
+    t.punto((C, C), 11)
+
+
+def vortice(t, n, f):
+    """Cuchillas curvas que giran alrededor de un ojo."""
+    for i in range(n):
+        a = (i + f) * VUELTA / n
+        filo = [_polar(a + 0.95 * (k / 9) ** 1.4, 0.24 + 0.76 * k / 9) for k in range(10)]
+        lomo = [_polar(a + 0.6 + 0.35 * (k / 9) ** 2, 0.24 + 0.76 * k / 9) for k in range(10)]
+        cuchilla = filo + lomo[::-1]
+        t.relleno(cuchilla, 0.28)
+        t.linea(cuchilla, 4, 1, True)
+        t.punto(filo[-1], 6)
+    t.linea([_polar(i / 30 * VUELTA, 0.22) for i in range(30)], 5, 1, True)
+    t.punto((C, C), 8 + 3 * math.sin(f * VUELTA) ** 2)
+
+
+FIGURAS = {
+    "poligonos": poligonos, "rosa": rosa, "constelacion": constelacion,
+    "espiral": espiral, "nudo": nudo, "anillos": anillos,
+    "estrella": estrella, "vortice": vortice,
+}
+
+
+def planta(t, variante, madurez):
+    """Racimo de puntos en espiral, como una flor vista desde arriba."""
+    for i in range(5 + int(16 * madurez)):
+        d = math.sqrt(i / (5 + 16 * madurez))
+        t.punto(_polar(variante * 1.3 + i * 2.39996, d), 9 - 3 * d, 0.35)
+
+
+class Formas:
+    MEMORIA = 90_000_000        # bytes de imagenes guardadas antes de limpiar
+
+    def __init__(self):
+        self.maestras = {}
+        self.chicas = {}
+        self.listas = {}
+        self.memoria = 0
+
+    def maestra(self, forma, n, cuadro):
+        clave = forma, n, cuadro
+        if clave not in self.maestras:
+            trazo = Trazo()
+            if forma == "planta":
+                planta(trazo, n, cuadro / 5)
+            else:
+                FIGURAS[forma](trazo, n, cuadro / CUADROS)
+            tinta = pygame.transform.smoothscale(trazo.tinta, (LADO, LADO))
+            blanco = pygame.transform.smoothscale(trazo.blanco, (LADO, LADO))
+            # El halo: la misma figura muy difusa, sumada encima
+            for lado, fuerza in ((LADO // 6, 150), (LADO // 14, 170)):
+                halo = pygame.transform.smoothscale(tinta, (lado, lado))
+                halo = pygame.transform.smoothscale(halo, (LADO, LADO))
+                halo.fill((fuerza,) * 3, special_flags=pygame.BLEND_RGB_MULT)
+                tinta.blit(halo, (0, 0), special_flags=SUMAR)
+            self.maestras[clave] = tinta, blanco
+        return self.maestras[clave]
+
+    def imagen(self, forma, n, cuadro, radio, color):
+        """La figura lista para dibujar, con `radio` en pixeles de pantalla."""
+        # Escalones de tamano: 3, 4, 5... y mas separados al crecer
+        if radio > 12:
+            radio = round(radio / 2) * 2 if radio < 30 else round(radio / 5) * 5
+        else:
+            radio = max(2, round(radio))
+        clave = forma, n, cuadro, radio, color
+        lista = self.listas.get(clave)
+        if lista is None:
+            if self.memoria > self.MEMORIA:
+                self.listas.clear()
+                self.chicas.clear()
+                self.memoria = 0
+            lado = max(6, int(LADO * radio / CUERPO))
+            chica = self.chicas.get(clave[:4])
+            if chica is None:
+                tinta, blanco = self.maestra(forma, n, cuadro)
+                chica = (pygame.transform.smoothscale(tinta, (lado, lado)),
+                         pygame.transform.smoothscale(blanco, (lado, lado)))
+                self.chicas[clave[:4]] = chica
+                self.memoria += lado * lado * 8
+            lista = chica[0].copy()
+            lista.fill(color, special_flags=pygame.BLEND_RGB_MULT)
+            if max(color) > 150:
+                lista.blit(chica[1], (0, 0), special_flags=SUMAR)
+            self.listas[clave] = lista
+            self.memoria += lado * lado * 4
+        return lista
+
+
+PALETA = {}
+
+
+def color_de(organismo):
+    """Cada familia tiene su color, que cambia poco a poco al heredarse.
+    Se apaga y titila con el hambre, y palidece con el miedo."""
+    if organismo.especie == "luminaria":
+        return atenuar(ajustes.COLOR_LUMINARIA, max(1, round(organismo.vida * 4)) / 4)
+    if organismo.especie == "superdepredador":
+        return ajustes.COLOR_GIGANTE
+    brillo = 0.35 + 0.65 * organismo.vida / 100
+    if organismo.energia < 40:
+        brillo *= 0.75 + 0.25 * math.sin(organismo.edad * 7)
+    # Pocos niveles distintos, para reutilizar las imagenes ya tenidas
+    nivel = max(1, round(brillo * 4))
+    if organismo.infeccion > 0:
+        clave = -2, 0, nivel        # la plaga le roba su color
+    elif organismo.especie == "depredador":
+        clave = -1, 0, nivel
+    else:
+        clave = round(organismo.tono * 48), round(organismo.miedo * 2), nivel
+    color = PALETA.get(clave)
+    if color is None:
+        tono, miedo, _ = clave
+        base = (ajustes.COLOR_PLAGA if tono == -2 else ajustes.COLOR_DEPREDADOR if tono == -1
+                else color_de_tono(tono / 48, 1 - 0.2 * miedo))
+        color = PALETA[clave] = atenuar(base, nivel / 4)
+    return color

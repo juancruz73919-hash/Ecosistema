@@ -21,15 +21,19 @@ def mezclar(color, otro, cuanto):
 
 
 def color_de_tono(tono, saturacion=1):
-    return tuple(int(c * 255) for c in colorsys.hsv_to_rgb(tono, saturacion, 1))
+    return tuple(int(c * 255) for c in colorsys.hsv_to_rgb(tono % 1, saturacion, 1))
 
 
 class Luz:
     def __init__(self, pantalla):
-        self.pantalla = pantalla
         self.imagenes = {}
         self.pendientes = []
-        self.atajos = {}        # lo ya buscado en este cuadro
+        self.cambiar_pantalla(pantalla)
+
+    def cambiar_pantalla(self, pantalla):
+        self.pantalla = pantalla
+        ancho, alto = pantalla.get_size()
+        self.media = pygame.Surface((ancho // 2, alto // 2))
 
     def imagen(self, color, radio, punto):
         """Un resplandor con un punto solido en el centro.
@@ -52,30 +56,33 @@ class Luz:
         return self.imagenes[clave]
 
     def brillar(self, x, y, color, radio, punto=0):
-        clave = (color, radio, punto)
-        if clave not in self.atajos:
-            imagen = self.imagen(color, radio, punto) if max(color) >= 8 else None
-            self.atajos[clave] = imagen, imagen and imagen.get_width() // 2
-        imagen, mitad = self.atajos[clave]
-        if imagen is None:
-            return
+        if max(color) >= 8:
+            self.poner(self.imagen(color, max(1, radio), punto), x, y)
+
+    def poner(self, imagen, x, y):
+        """Suma una imagen centrada en un punto de la pantalla."""
+        mitad = imagen.get_width() / 2
         self.pendientes.append((imagen, (x - mitad, y - mitad), None, SUMAR))
 
     def volcar(self):
         """Pinta de una vez todo lo acumulado: es mas rapido que uno por uno."""
         self.pantalla.blits(self.pendientes, False)
         self.pendientes.clear()
-        self.atajos.clear()
 
-    def resplandecer(self, fuerza):
-        """Difumina la escena y la suma encima: todo lo claro irradia luz."""
+    def resplandecer(self, fuerza, estela, manchas=()):
+        """Suma encima la escena difuminada y la capa de estelas: todo lo claro
+        irradia luz. Las dos se juntan a medio tamano y se amplian una vez."""
         self.volcar()
         ancho, alto = self.pantalla.get_size()
-        chica = pygame.transform.smoothscale(self.pantalla, (ancho // 5, alto // 5))
-        minima = pygame.transform.smoothscale(chica, (ancho // 15, alto // 15))
+        chica = pygame.transform.smoothscale(self.pantalla, (ancho // 6, alto // 6))
+        minima = pygame.transform.smoothscale(chica, (ancho // 20, alto // 20))
         chica.blit(pygame.transform.smoothscale(minima, chica.get_size()), (0, 0),
                    special_flags=SUMAR)
         nivel = int(255 * max(0, min(1, fuerza)))
         chica.fill((nivel, nivel, nivel), special_flags=pygame.BLEND_RGB_MULT)
-        self.pantalla.blit(pygame.transform.smoothscale(chica, (ancho, alto)), (0, 0),
+        pygame.transform.smoothscale(chica, self.media.get_size(), self.media)
+        for imagen, lugar in manchas:
+            self.media.blit(imagen, lugar, special_flags=SUMAR)
+        self.media.blit(estela, (0, 0), special_flags=SUMAR)
+        self.pantalla.blit(pygame.transform.smoothscale(self.media, (ancho, alto)), (0, 0),
                            special_flags=SUMAR)
