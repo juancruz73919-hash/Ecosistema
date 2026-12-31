@@ -1,5 +1,5 @@
-"""Vista y olfato. Sirven para cualquier especie: plantas, criaturas
-y, mas adelante, depredadores."""
+"""Vista y olfato. Sirven para cualquier especie: "planta", "criatura"
+y, mas adelante, "depredador"."""
 
 import math
 
@@ -34,7 +34,10 @@ def ver(organismo, objetos):
 
 
 def mas_cercano(organismo, objetos, especie):
-    candidatos = [objeto for objeto in objetos if objeto.especie == especie]
+    candidatos = [
+        objeto for objeto in objetos
+        if objeto.especie == especie and not getattr(objeto, "absorbida", False)
+    ]
     return min(
         candidatos,
         key=lambda objeto: organismo.posicion.distance_to(objeto.posicion),

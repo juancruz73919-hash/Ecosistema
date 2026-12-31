@@ -4,7 +4,7 @@ from configuracion import ajustes
 
 
 class Alimento:
-    """Una planta: crece hasta madurar y se encoge a medida que se la comen."""
+    """Una planta: crece hasta madurar y luego puede ser absorbida."""
 
     especie = "planta"
 
@@ -14,6 +14,7 @@ class Alimento:
         self.valor_energetico = valor_energetico * 0.25
         self.semilla = random.randrange(1_000_000)
         self.edad = 0
+        self.absorbida = False      # True cuando ya esta dentro de una celula
 
     @property
     def radio(self):
@@ -25,12 +26,3 @@ class Alimento:
             self.valor_maximo,
             self.valor_energetico + ajustes.CRECIMIENTO_PLANTA * dt,
         )
-
-    def consumir(self, cantidad):
-        """Quita un mordisco y devuelve la energia que realmente dio."""
-        mordisco = min(cantidad, self.valor_energetico)
-        self.valor_energetico -= mordisco
-        return mordisco
-
-    def consumido(self):
-        return self.valor_energetico <= 0

@@ -13,6 +13,9 @@ class Mundo:
         self.alto = alto
         self.organismos = []
         self.alimentos = []
+        self.depredadores = []   # todavia no hay; las criaturas ya les huyen
+        self.nacimientos = 0
+        self.fallecidas = 0
         self.muertes = []        # (organismo, segundos desde que murio)
         self.tiempo_sin_brotar = 0
 
@@ -43,13 +46,22 @@ class Mundo:
         for planta in self.alimentos:
             planta.actualizar(dt)
 
-        for organismo in self.organismos:
+        # list(): durante el recorrido pueden nacer criaturas
+        for organismo in list(self.organismos):
             organismo.actualizar(dt, self)
-            self.alimentos = [p for p in self.alimentos if not p.consumido()]
 
+        muertas = [o for o in self.organismos if not o.esta_viva()]
+        self.fallecidas += len(muertas)
         self.muertes = [(o, t + dt) for o, t in self.muertes if t + dt < 1.5]
-        self.muertes += [(o, 0) for o in self.organismos if not o.esta_viva()]
+        self.muertes += [(o, 0) for o in muertas]
         self.organismos = [o for o in self.organismos if o.esta_viva()]
+
+    def hay_espacio_para_otra(self):
+        return len(self.organismos) < ajustes.CRIATURAS_MAXIMAS
+
+    def nacer(self, organismo):
+        self.organismos.append(organismo)
+        self.nacimientos += 1
 
     def organismo_en(self, punto):
         """La criatura que esta bajo un punto de la pantalla, si hay alguna."""

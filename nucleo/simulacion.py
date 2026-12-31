@@ -30,7 +30,7 @@ class Simulacion:
             ajustes.ALTO_VENTANA
         )
         self.mundo.poblar()
-        self.representador.seleccionado = None
+        self.representador.limpiar()
 
     def procesar_eventos(self):
         for evento in pygame.event.get():
@@ -56,7 +56,7 @@ class Simulacion:
             self.procesar_eventos()
             self.actualizar(dt)
 
-            self.representador.dibujar_mundo(self.mundo)
+            self.representador.dibujar_mundo(self.mundo, 0 if self.pausado else dt)
 
             pygame.display.flip()
             # Segundos desde el cuadro anterior, con tope por si se congela
