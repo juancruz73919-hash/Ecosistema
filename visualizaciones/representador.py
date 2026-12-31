@@ -4,21 +4,9 @@ import random
 import pygame
 
 from configuracion import ajustes
+from visualizaciones.celulas import ANGULO_DORADO, BLANCO, Celulas, color_de
 from visualizaciones.efectos import Estelas, Particulas, Polvo
-from visualizaciones.luz import SUMAR, Luz, atenuar, color_de_tono, mezclar
-
-BLANCO = (255, 255, 255)
-ANGULO_DORADO = 2.39996
-
-
-def _borde_del_circulo(angulo, distancia, hacia, radio):
-    """A que distancia del origen, mirando hacia `angulo`, queda el borde
-    lejano de un circulo desplazado. Devuelve 0 si no se cruzan."""
-    desvio = angulo - hacia
-    alto = distancia * math.sin(desvio)
-    if abs(alto) >= radio:
-        return 0
-    return max(0, distancia * math.cos(desvio) + math.sqrt(radio ** 2 - alto ** 2))
+from visualizaciones.luz import SUMAR, Luz, atenuar, mezclar
 
 
 class Representador:
@@ -32,7 +20,8 @@ class Representador:
 
     def limpiar(self):
         self.seleccionado = None
-        self.estelas = Estelas()
+        self.celulas = Celulas(self.luz)
+        self.estelas = Estelas(self.pantalla.get_size())
         self.particulas = Particulas()
         self.polvo = Polvo(*self.pantalla.get_size())
 
@@ -47,7 +36,7 @@ class Representador:
         ambiente = mundo.ambiente
         fondo = [int(c) for c in mezclar(ajustes.COLOR_FONDO, ajustes.COLOR_DIA, ambiente.luz)]
         self.pantalla.fill(fondo)
-        self.estelas.dibujar(self.luz, fondo)
+        self.estelas.dibujar(self.luz)
         self.polvo.dibujar(self.luz, ambiente)
 
         for abono in mundo.abonos:
@@ -55,7 +44,7 @@ class Representador:
         for planta in mundo.alimentos:
             self.dibujar_comida(planta)
         for organismo in mundo.organismos + mundo.depredadores:
-            self.dibujar_organismo(organismo, mundo)
+            self.celulas.dibujar(organismo)
         self.particulas.dibujar(self.luz)
 
         # De noche el neon resalta mas
@@ -65,7 +54,8 @@ class Representador:
 
     def animar(self, mundo, dt):
         self.polvo.actualizar(mundo.ambiente, dt)
-        self.estelas.actualizar(mundo, self.color_membrana, dt)
+        self.celulas.actualizar(mundo, dt)
+        self.estelas.actualizar(mundo, color_de, dt)
         self.particulas.actualizar(mundo.ambiente, dt)
 
         for organismo in mundo.organismos + mundo.depredadores:
@@ -73,12 +63,12 @@ class Representador:
                 atras = organismo.posicion - pygame.Vector2(
                     math.cos(organismo.direccion), math.sin(organismo.direccion)
                 ) * organismo.radio
-                color = mezclar(self.color_membrana(organismo), BLANCO, 0.4)
+                color = mezclar(color_de(organismo), BLANCO, 0.4)
                 self.particulas.soltar(atras, color, 1, 14, 1.3, 4)
 
         for suceso in mundo.sucesos:
             organismo = suceso.organismo
-            color = self.color_membrana(organismo)
+            color = color_de(organismo)
             if suceso.tipo == "morir":
                 # El cuerpo se deshace en particulas
                 self.particulas.soltar(organismo.posicion, color, 34, 16, 5, organismo.radio)
@@ -88,7 +78,7 @@ class Representador:
             elif suceso.tipo == "cazar":
                 presa = organismo.absorcion.alimento
                 self.particulas.soltar(
-                    presa.posicion, self.color_membrana(presa), 26, 80, 1.5, 6)
+                    presa.posicion, color_de(presa), 26, 80, 1.5, 6)
             elif suceso.tipo == "comer":
                 self.particulas.soltar(
                     organismo.absorcion.alimento.posicion, ajustes.COLOR_PLANTA, 6, 40, 1, 6)
@@ -116,175 +106,6 @@ class Representador:
                 x + math.cos(angulo) * distancia, y + math.sin(angulo) * distancia,
                 ajustes.COLOR_PLANTA if i % 3 else ajustes.COLOR_BROTE, 5, 1,
             )
-
-    # --- Celulas ---
-
-    def color_membrana(self, organismo):
-        """Cada familia tiene su color, que cambia poco a poco al heredarse.
-        Palidece y titila con el hambre, y se aclara con el miedo."""
-        if organismo.especie == "depredador":
-            color = ajustes.COLOR_DEPREDADOR
-        else:
-            color = color_de_tono(organismo.tono, 1 - 0.55 * max(0, organismo.hambre - 0.5))
-            color = mezclar(color, BLANCO, organismo.miedo * 0.3)
-        apagon = max(0, organismo.hambre - 0.6) * (0.9 + 0.5 * math.sin(organismo.edad * 7))
-        vida = 0.4 + 0.6 * organismo.vida / ajustes.VIDA_MAXIMA
-        return atenuar(color, vida * (1 - apagon))
-
-    def dibujar_organismo(self, organismo, mundo):
-        """Una celula de puntos: membrana, cilios, interior y nucleo."""
-        x, y = organismo.posicion
-        self.rumbo = math.cos(organismo.direccion), math.sin(organismo.direccion)
-        radio = organismo.radio
-        t = organismo.edad
-        membrana = self.color_membrana(organismo)
-        self.luz.brillar(x, y, atenuar(membrana, 0.55), int(radio * 2.6))
-
-        # Al dividirse la celula son dos circulos que se separan
-        separacion = 0
-        largo, ancho = self.estirar(organismo)
-        if organismo.division is not None:
-            separacion = organismo.separacion_al_dividirse(organismo.division)
-            radio = organismo.radio_al_dividirse(organismo.division)
-            largo = ancho = 1
-
-        bordes = self.calcular_membrana(organismo, radio, separacion)
-        cantidad = len(bordes)
-        for i, borde in enumerate(bordes):
-            angulo = i / cantidad * math.tau
-            adelante = math.cos(angulo) * borde * largo
-            lado = math.sin(angulo) * borde * ancho
-            self._punto(organismo, adelante, lado, membrana, 6, 1)
-
-            # Cilios: mas largos cuanto mejor es el olfato
-            if i % 4 == 0 and not separacion:
-                for paso in (1, 2):
-                    alcance = 1 + 0.16 * paso * organismo.proporcion("rango_olfato") ** 2
-                    vaiven = math.sin(t * 5 + i) * 0.12 * paso
-                    a = angulo + vaiven
-                    self._punto(organismo, math.cos(a) * borde * alcance * largo,
-                                math.sin(a) * borde * alcance * ancho,
-                                atenuar(membrana, 0.75 - 0.25 * paso), 4, 1)
-
-        self.dibujar_absorcion(organismo, membrana)
-
-        # El interior muestra la energia: mas puntos, mejor alimentada
-        azar = random.Random(organismo.semilla)
-        vida = 0.4 + 0.6 * organismo.vida / ajustes.VIDA_MAXIMA
-        if organismo.especie == "depredador":
-            color = atenuar(ajustes.COLOR_INTERIOR_DEPREDADOR, vida)
-        else:
-            color = atenuar(color_de_tono(min(0.9, organismo.tono + 0.09), 0.8), vida)
-        for i in range(4 + int(14 * organismo.energia / ajustes.ENERGIA_MAXIMA)):
-            distancia = radio * 0.75 * math.sqrt(azar.random())
-            angulo = azar.uniform(0, math.tau) + math.sin(t * 0.7 + distancia) * 0.6
-            mitad = separacion if i % 2 else -separacion
-            self._punto(organismo, math.cos(angulo) * distancia * largo,
-                        math.sin(angulo) * distancia * ancho + mitad, color, 5, 1)
-
-        # El nucleo mira hacia adelante y es mayor cuanto mejor es la vista
-        vista = organismo.proporcion("rango_visual")
-        for mitad in {separacion, -separacion}:
-            self._punto(organismo, radio * 0.35, mitad, atenuar(BLANCO, vida),
-                        int(10 * vista), 3 if vista > 1.2 else 2)
-
-        if organismo.alerta > 0:
-            self.dibujar_alerta(organismo)
-
-    def estirar(self, organismo):
-        """Las veloces son alargadas, y todas se contraen con cada brazada."""
-        largo = 1 + 0.45 * (organismo.proporcion("velocidad") - 1)
-        largo += 0.09 * math.sin(organismo.nado)
-        largo = max(0.8, min(1.45, largo))
-        return largo, 1 / largo
-
-    def calcular_membrana(self, organismo, radio, separacion):
-        """Distancia del centro al borde en cada direccion."""
-        t = organismo.edad
-        cantidad = 44 if organismo.especie == "depredador" else 36
-        angulos = [i / cantidad * math.tau for i in range(cantidad)]
-        lobulos = round(organismo.lobulos)
-        relieve = organismo.relieve
-        temblor = organismo.temblor * 0.07
-        bordes = []
-        for angulo in angulos:
-            onda = relieve * math.sin(angulo * lobulos + t * 1.8 + organismo.fase)
-            if organismo.especie == "depredador":
-                # Picos en vez de ondas
-                onda = relieve * (2 * abs(math.sin(angulo * lobulos / 2 + t * 0.9)) ** 3 - 0.4)
-            onda += 0.04 * math.sin(angulo * 2 - t * 1.5)
-            onda += temblor * math.sin(angulo * 5 + t * 26)
-            if separacion:
-                borde = max(
-                    _borde_del_circulo(angulo, separacion, math.pi / 2, radio),
-                    _borde_del_circulo(angulo, separacion, -math.pi / 2, radio),
-                )
-                bordes.append(borde * (1 + onda * 0.4))
-            else:
-                bordes.append(radio * (1 + onda))
-
-        absorcion = organismo.absorcion
-        if absorcion:
-            # La membrana se estira hasta rodear el alimento y luego se recoge
-            distancia = absorcion.desplazamiento.length()
-            hacia = math.atan2(absorcion.desplazamiento.y, absorcion.desplazamiento.x)
-            hacia -= organismo.direccion
-            abrazo = min(1, absorcion.avance * 5)
-            radio_dentro = absorcion.radio * (1 - 0.5 * absorcion.avance) + 5
-            for i, angulo in enumerate(angulos):
-                borde = _borde_del_circulo(angulo, distancia, hacia, radio_dentro)
-                bordes[i] += max(0, borde - bordes[i]) * abrazo
-            for _ in range(2):
-                bordes = [
-                    (bordes[i - 1] + 2 * bordes[i] + bordes[(i + 1) % cantidad]) / 4
-                    for i in range(cantidad)
-                ]
-        return bordes
-
-    def dibujar_absorcion(self, organismo, membrana):
-        """Los puntos del alimento se reparten por la celula y toman su color."""
-        absorcion = organismo.absorcion
-        if not absorcion:
-            return
-        avance = absorcion.avance
-        alimento = absorcion.alimento
-        if alimento.especie == "planta":
-            propio = ajustes.COLOR_PLANTA
-            cantidad = 4 + int(17 * alimento.valor_energetico / alimento.valor_maximo)
-        else:
-            propio = color_de_tono(alimento.tono)
-            cantidad = 26
-
-        centro = organismo.posicion + absorcion.desplazamiento
-        queda = min(1, (1 - avance) * 2.5)
-        self.luz.brillar(centro.x, centro.y, atenuar(propio, queda * 0.8),
-                         int(absorcion.radio * 2 + organismo.radio * avance))
-
-        extension = absorcion.radio + (organismo.radio * 0.8 - absorcion.radio) * avance
-        color = atenuar(mezclar(propio, membrana, avance * 1.2 - 0.2), queda)
-        for i in range(cantidad):
-            distancia = extension * math.sqrt(i / cantidad)
-            angulo = alimento.semilla + i * ANGULO_DORADO + avance * 3
-            self.luz.brillar(centro.x + math.cos(angulo) * distancia,
-                             centro.y + math.sin(angulo) * distancia, color, 5, 1)
-
-    def dibujar_alerta(self, organismo):
-        """Destello con el que una criatura avisa que hay peligro."""
-        x, y = organismo.posicion
-        self.luz.brillar(x, y, atenuar(BLANCO, organismo.alerta), int(organismo.radio * 3.5))
-        radio = organismo.radio + (1 - organismo.alerta) * 60
-        for i in range(28):
-            angulo = i / 28 * math.tau
-            self.luz.brillar(x + math.cos(angulo) * radio, y + math.sin(angulo) * radio,
-                             atenuar(BLANCO, organismo.alerta * 0.8), 5, 1)
-
-    def _punto(self, organismo, adelante, lado, color, radio, punto):
-        coseno, seno = self.rumbo
-        self.luz.brillar(
-            organismo.posicion.x + adelante * coseno - lado * seno,
-            organismo.posicion.y + adelante * seno + lado * coseno,
-            color, radio, punto,
-        )
 
     # --- Sentidos ---
 

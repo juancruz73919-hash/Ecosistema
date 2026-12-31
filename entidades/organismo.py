@@ -241,7 +241,7 @@ class Organismo:
         for otro in {*self.olidos, *self.vistos}:
             if otro.especie == self.especie and otro.disponible:
                 separacion = self.posicion - otro.posicion
-                espacio = (self.radio + otro.radio) * 1.5
+                espacio = (self.radio + otro.radio) * 1.25
                 distancia = separacion.length()
                 if 0 < distancia < espacio:
                     empuje = separacion / distancia * (1 - distancia / espacio)
@@ -255,6 +255,8 @@ class Organismo:
             deseo.x -= max(0, self.posicion.x - mundo.ancho + margen) / margen * 2
             deseo.y += max(0, margen - self.posicion.y) / margen * 2
             deseo.y -= max(0, self.posicion.y - mundo.alto + margen) / margen * 2
+        if self.estado == "huyendo":
+            deseo = self.esquivar_pared(deseo, mundo)
 
         diferencia = sentidos.normalizar_angulo(
             math.atan2(deseo.y, deseo.x) - self.direccion
@@ -275,6 +277,23 @@ class Organismo:
         self.posicion.x = max(self.radio, min(mundo.ancho - self.radio, self.posicion.x))
         self.posicion.y = max(self.radio, min(mundo.alto - self.radio, self.posicion.y))
         return esfuerzo
+
+    def esquivar_pared(self, deseo, mundo):
+        """Al huir no se queda contra el borde: se desliza y escapa de lado."""
+        margen = 60
+        lado = 1 if self.semilla % 2 else -1
+        x, y = self.posicion
+        if x < margen or x > mundo.ancho - margen:
+            adentro = 1 if x < margen else -1
+            if deseo.x * adentro < 0.4:
+                sentido = math.copysign(1, deseo.y) if abs(deseo.y) > 0.3 else lado
+                deseo = Vector2(0.4 * adentro, sentido)
+        if y < margen or y > mundo.alto - margen:
+            adentro = 1 if y < margen else -1
+            if deseo.y * adentro < 0.4:
+                sentido = math.copysign(1, deseo.x) if abs(deseo.x) > 0.3 else lado
+                deseo = Vector2(sentido, 0.4 * adentro)
+        return deseo
 
     # --- Alimentarse ---
 

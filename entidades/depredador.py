@@ -24,6 +24,7 @@ class Depredador(Organismo):
         super().__init__(posicion, madre)
         self.aliento = 1
         self.cansado = False
+        self.presa = None       # a quien persigue ahora
 
     def sentir(self, dt, mundo):
         """No le teme a nada; lo que siente es el cansancio."""
@@ -40,6 +41,7 @@ class Depredador(Organismo):
         return False        # caza en solitario
 
     def decidir(self, dt, mundo):
+        self.presa = None
         if self.division is not None:
             self.estado = "dividiéndose"
             return self.direccion, 0.05
@@ -54,6 +56,7 @@ class Depredador(Organismo):
                 self.empezar_a_absorber(presa, ajustes.ENERGIA_POR_PRESA, mundo)
                 return self.direccion, 0.15
             if presa and not self.cansado:
+                self.presa = presa
                 rumbo = sentidos.angulo_hacia(self, presa)
                 cerca = self.posicion.distance_to(presa.posicion) < ajustes.DISTANCIA_DE_ATAQUE
                 self.estado = "atacando" if cerca else "acechando"

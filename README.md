@@ -27,6 +27,9 @@ python principal.py
   veloces son más alargadas, las de mejor olfato tienen cilios más largos y las de
   mejor vista, un núcleo más grande. El color distingue a las familias. Ser grande,
   veloz o de sentidos agudos gasta más energía.
+- **Cuerpos**: la membrana es un anillo de resortes que se deforma al nadar y al
+  chocar. Dentro circulan los organelos y los gránulos de energía. Las criaturas
+  nadan con cilios y un flagelo; los depredadores estiran brazos hacia su presa.
 - **Grupos**: las de la misma familia nadan juntas.
 - **Día y noche**: un día dura 90 segundos.
 - **Corrientes**: arrastran plantas, chispas, estelas y el polvo del fondo.

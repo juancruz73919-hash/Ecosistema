@@ -7,18 +7,25 @@ from collections import deque
 import pygame
 
 from configuracion import ajustes
-from visualizaciones.luz import atenuar, mezclar
+from visualizaciones.luz import atenuar, color_de_tono, mezclar
 
 
 class Estelas:
     """La luz que deja cada organismo. La corriente la arrastra y la curva."""
 
-    PASO = 4        # pixeles entre un punto y el siguiente
+    PASO = 6        # pixeles entre un punto y el siguiente
 
-    def __init__(self):
+    def __init__(self, tamano):
+        # A mitad de tamano: es mas rapido y al ampliarla queda difusa
+        self.capa = pygame.Surface((tamano[0] // 2, tamano[1] // 2))
+        self.tamano = tamano
+        self.imagen = None
+        self.hilos = []
+        self.cuadro = 0
         self.rastros = {}       # organismo -> puntos [x, y, edad, color]
 
     def actualizar(self, mundo, color_de, dt):
+        self.cuadro += 1
         for organismo in mundo.organismos + mundo.depredadores:
             rastro = self.rastros.setdefault(organismo, deque())
             # Sale de la parte de atras del cuerpo
@@ -41,21 +48,59 @@ class Estelas:
             if not rastro:
                 del self.rastros[organismo]
 
-    def dibujar(self, luz, fondo):
+    def dibujar(self, luz):
+        """Se repinta un cuadro si y otro no; la capa se mueve muy poco."""
+        if self.imagen is None or self.cuadro % 2 == 0:
+            self.pintar()
+        luz.pantalla.blit(self.imagen, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+        for x, y, color in self.hilos:
+            luz.brillar(x, y, color, 4, 1)
+
+    def pintar(self):
+        """Una cinta de luz que se afina, con dos hilos trenzados encima."""
+        self.capa.fill((0, 0, 0))
+        self.hilos = hilos = []
         for organismo, rastro in self.rastros.items():
-            anterior = None
-            for i, (x, y, edad, color) in enumerate(rastro):
-                fuerza = 1 - edad / ajustes.SEGUNDOS_DE_ESTELA
-                if i % 2 == 0:
-                    luz.brillar(x, y, atenuar(color, fuerza * 0.55),
-                                4 + int(organismo.radio * fuerza))
-                if anterior:
-                    # La linea tapa lo que hay debajo: se le suma el fondo
-                    brillo = atenuar(color, fuerza ** 1.5 * 0.8)
-                    tinta = [min(255, a + b) for a, b in zip(brillo, fondo)]
-                    pygame.draw.line(luz.pantalla, tinta,
-                                     anterior, (x, y), 3 if fuerza > 0.6 else 2)
-                anterior = (x, y)
+            if len(rastro) < 3:
+                continue
+            puntos = list(rastro)
+            cazador = organismo.especie == "depredador"
+            lejano = (150, 0, 255) if cazador else color_de_tono((organismo.tono + 0.16) % 1)
+            hacia_atras = len(puntos) - 1
+
+            # Bordes de la cinta, perpendiculares al recorrido
+            franjas = []
+            for i, (x, y, edad, color) in enumerate(puntos):
+                ax, ay = puntos[max(0, i - 1)][:2]
+                bx, by = puntos[min(hacia_atras, i + 1)][:2]
+                largo = math.hypot(bx - ax, by - ay) or 1
+                fuerza = max(0, 1 - edad / ajustes.SEGUNDOS_DE_ESTELA)
+                ancho = organismo.radio * 0.8 * fuerza ** 0.7
+                ancho *= min(1, 0.45 + 0.2 * (hacia_atras - i))
+                # Se tine de otro color a medida que envejece
+                tinta = mezclar(color, atenuar(lejano, max(color) / 255), 1 - fuerza)
+                franjas.append((x, y, -(by - ay) / largo * ancho,
+                                (bx - ax) / largo * ancho, fuerza, tinta))
+
+            for grosor, brillo in ((1, 0.16), (0.6, 0.32), (0.28, 0.7)):
+                for (x1, y1, nx1, ny1, _, _), (x2, y2, nx2, ny2, f, tinta) in zip(
+                        franjas, franjas[1:]):
+                    pygame.draw.polygon(self.capa, atenuar(tinta, brillo * f), (
+                        ((x1 + nx1 * grosor) / 2, (y1 + ny1 * grosor) / 2),
+                        ((x2 + nx2 * grosor) / 2, (y2 + ny2 * grosor) / 2),
+                        ((x2 - nx2 * grosor) / 2, (y2 - ny2 * grosor) / 2),
+                        ((x1 - nx1 * grosor) / 2, (y1 - ny1 * grosor) / 2),
+                    ))
+
+            # Hilos: se cruzan una y otra vez a lo largo de la cinta
+            for lado in (1, -1):
+                for i, (x, y, nx, ny, f, tinta) in enumerate(franjas):
+                    vaiven = lado * 0.6 * math.sin((x + y) * 0.06 + organismo.fase
+                                                   + organismo.edad * 2)
+                    hilos.append((x + nx * vaiven, y + ny * vaiven,
+                                  atenuar(mezclar(tinta, (255, 255, 255), 0.35), f * 0.9)))
+
+        self.imagen = pygame.transform.smoothscale(self.capa, self.tamano)
 
 
 class Particulas:

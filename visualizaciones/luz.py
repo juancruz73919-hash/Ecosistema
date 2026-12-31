@@ -8,14 +8,16 @@ SUMAR = pygame.BLEND_RGB_ADD
 
 
 def atenuar(color, fuerza):
-    fuerza = max(0, min(1, fuerza))
+    fuerza = 0 if fuerza < 0 else 1 if fuerza > 1 else fuerza
     rojo, verde, azul = color
     return int(rojo * fuerza), int(verde * fuerza), int(azul * fuerza)
 
 
 def mezclar(color, otro, cuanto):
-    cuanto = max(0, min(1, cuanto))
-    return tuple(a + (b - a) * cuanto for a, b in zip(color, otro))
+    cuanto = 0 if cuanto < 0 else 1 if cuanto > 1 else cuanto
+    r1, v1, a1 = color
+    r2, v2, a2 = otro
+    return r1 + (r2 - r1) * cuanto, v1 + (v2 - v1) * cuanto, a1 + (a2 - a1) * cuanto
 
 
 def color_de_tono(tono, saturacion=1):
