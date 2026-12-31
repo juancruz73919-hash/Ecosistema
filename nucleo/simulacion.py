@@ -18,31 +18,48 @@ class Simulacion:
 
         self.reloj = pygame.time.Clock()
 
+        self.representador = Representador(self.pantalla)
+
+        self.ejecutando = True
+        self.pausado = False
+        self.reiniciar()
+
+    def reiniciar(self):
         self.mundo = Mundo(
             ajustes.ANCHO_VENTANA,
             ajustes.ALTO_VENTANA
         )
-
-        self.representador = Representador(self.pantalla)
-
-        self.ejecutando = True
+        self.mundo.poblar()
+        self.representador.seleccionado = None
 
     def procesar_eventos(self):
         for evento in pygame.event.get():
             if evento.type == pygame.QUIT:
                 self.ejecutando = False
+            elif evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 1:
+                self.representador.seleccionado = self.mundo.organismo_en(evento.pos)
+            elif evento.type == pygame.KEYDOWN:
+                if evento.key == pygame.K_SPACE:
+                    self.pausado = not self.pausado
+                elif evento.key == pygame.K_s:
+                    self.representador.ver_sentidos = not self.representador.ver_sentidos
+                elif evento.key == pygame.K_r:
+                    self.reiniciar()
 
-    def actualizar(self):
-        pass
+    def actualizar(self, dt):
+        if not self.pausado:
+            self.mundo.actualizar(dt)
 
     def iniciar(self):
+        dt = 0
         while self.ejecutando:
             self.procesar_eventos()
-            self.actualizar()
+            self.actualizar(dt)
 
             self.representador.dibujar_mundo(self.mundo)
 
             pygame.display.flip()
-            self.reloj.tick(ajustes.FPS)
+            # Segundos desde el cuadro anterior, con tope por si se congela
+            dt = min(self.reloj.tick(ajustes.FPS) / 1000, 0.05)
 
         pygame.quit()
