@@ -3,6 +3,7 @@
 import pygame
 
 from configuracion import ajustes
+from configuracion.especies import DEPREDADORES, PLANTAS, PRESAS
 from visualizaciones.luz import atenuar
 
 CIAN = (0, 220, 255)
@@ -54,10 +55,17 @@ PODERES = [
     ("meteorito", "Meteorito", (255, 110, 50)),
 ]
 
+# Al volver a pulsar estos poderes se elige el tipo: None es una mezcla
+VARIANTES = {
+    "plantas": [(None, "Plantas")] + [(k, p.nombre) for k, p in PLANTAS.items()],
+    "criaturas": [(None, "Criaturas")] + [(k, r.nombre) for k, r in PRESAS.items()],
+    "depredador": [(k, r.nombre) for k, r in DEPREDADORES.items()],
+}
+
 ACCIONES = [
     ("guardar", "Guardar"), ("abrir", "Abrir"),
     ("graficas", "Gráficas"), ("seguir", "Ver gigante"),
-    ("pausa", "Pausa"), ("reiniciar", "Reiniciar"),
+    ("pausa", "Pausa"), ("guia", "Guía"), ("reiniciar", "Reiniciar"),
 ]
 
 
@@ -65,6 +73,7 @@ class Panel:
     def __init__(self):
         self.abierto = True
         self.herramienta = "mirar"
+        self.elegidas = dict.fromkeys(VARIANTES, 0)
         self.agarrado = None        # deslizador que se esta moviendo
         self.zona = pygame.Rect(0, 0, 0, 0)
         self.botones = []           # (zona, clase, nombre)
@@ -92,6 +101,19 @@ class Panel:
             y += (len(grupo) + 1) // 2 * 27 + 8
         self.zona = pygame.Rect(x, 40, ANCHO, y - 40)
 
+    @property
+    def variante(self):
+        """El tipo elegido para el poder actual, o None si es una mezcla."""
+        if self.herramienta not in VARIANTES:
+            return None
+        return VARIANTES[self.herramienta][self.elegidas[self.herramienta]][0]
+
+    def elegir(self, nombre):
+        """Elegir de nuevo el mismo poder pasa a su siguiente tipo."""
+        if nombre == self.herramienta and nombre in VARIANTES:
+            self.elegidas[nombre] = (self.elegidas[nombre] + 1) % len(VARIANTES[nombre])
+        self.herramienta = nombre
+
     def contiene(self, punto):
         return self.abierto and self.zona.collidepoint(punto)
 
@@ -106,7 +128,7 @@ class Panel:
             if zona.collidepoint(punto):
                 if clase == "accion":
                     return nombre
-                self.herramienta = nombre
+                self.elegir(nombre)
         return None
 
     def dibujar(self, pantalla, escribir, activas):
@@ -135,6 +157,8 @@ class Panel:
         datos.update({nombre: (texto, CIAN) for nombre, texto in ACCIONES})
         for zona, clase, nombre in self.botones:
             texto, color = datos[nombre]
+            if nombre in VARIANTES:
+                texto = VARIANTES[nombre][self.elegidas[nombre]][1]
             elegido = (nombre == self.herramienta if clase == "poder" else nombre in activas)
             fuerza = 0.45 if elegido else 0.2 if zona.collidepoint(raton) else 0.09
             pygame.draw.rect(pantalla, atenuar(color, fuerza), zona, 0, 5)

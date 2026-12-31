@@ -1,6 +1,6 @@
 import random
 
-from configuracion import ajustes
+from configuracion import ajustes, especies
 
 
 class Alimento:
@@ -8,7 +8,9 @@ class Alimento:
 
     especie = "planta"
 
-    def __init__(self, posicion, valor_energetico):
+    def __init__(self, posicion, tipo="racimo"):
+        self.tipo = tipo
+        valor_energetico = ajustes.ENERGIA_PLANTA * especies.PLANTAS[tipo].energia
         self.posicion = posicion
         self.valor_maximo = valor_energetico
         self.valor_energetico = valor_energetico * 0.25

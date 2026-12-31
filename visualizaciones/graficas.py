@@ -2,16 +2,17 @@
 
 import pygame
 
-from configuracion import ajustes
 from sistemas.genealogia import FAMILIAS, tono_de_familia
+from visualizaciones.formas import color_de_raza
 from visualizaciones.luz import atenuar, color_de_tono
 
 ANCHO = 300
 TEXTO, TENUE, CLARO = (165, 195, 205), (110, 135, 145), (235, 245, 250)
 REJILLA = (24, 40, 48)
 COLORES = {
-    "Criaturas": (70, 150, 255), "Depredadores": ajustes.COLOR_DEPREDADOR,
-    "Luminarias": ajustes.COLOR_LUMINARIA, "Plantas": (120, 220, 30),
+    "Errantes": color_de_raza("errante"), "Versátiles": color_de_raza("versatil"),
+    "Devotas": color_de_raza("devota"), "Colosos": color_de_raza("coloso"),
+    "Centellas": color_de_raza("centella"), "Plantas": (120, 220, 30),
 }
 
 
@@ -36,8 +37,8 @@ class Graficas:
         for i, (nombre, serie) in enumerate(mundo.estadisticas.series.items()):
             zona = pygame.Rect(12 + i % 2 * 146, arriba + 8 + i // 2 * 58, 138, 54)
             self.dibujar_serie(pantalla, escribir, zona, nombre, serie)
-        y = arriba + 128
-        if alto >= 270:
+        y = arriba + 186
+        if alto >= 310:
             self.dibujar_familias(pantalla, escribir, mundo, y)
             y += 116
         if self.zona.bottom - y > 80:

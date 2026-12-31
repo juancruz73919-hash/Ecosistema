@@ -106,7 +106,7 @@ class Simulacion:
 
     def pulsar_tecla(self, tecla):
         if pygame.K_1 <= tecla <= pygame.K_9:
-            self.panel.herramienta = PODERES[tecla - pygame.K_1][0]
+            self.panel.elegir(PODERES[tecla - pygame.K_1][0])
         elif tecla == pygame.K_ESCAPE:
             self.panel.herramienta = "mirar"
         elif tecla == pygame.K_p:
@@ -121,7 +121,7 @@ class Simulacion:
         else:
             self.hacer({
                 pygame.K_SPACE: "pausa", pygame.K_r: "reiniciar", pygame.K_g: "graficas",
-                pygame.K_b: "seguir", pygame.K_F5: "guardar", pygame.K_F9: "abrir",
+                pygame.K_b: "seguir", pygame.K_h: "guia", pygame.K_F5: "guardar", pygame.K_F9: "abrir",
             }.get(tecla))
 
     def hacer(self, accion):
@@ -132,6 +132,8 @@ class Simulacion:
             self.reiniciar()
         elif accion == "graficas":
             self.representador.graficas.abiertas = not self.representador.graficas.abiertas
+        elif accion == "guia":
+            self.representador.guia.abierta = not self.representador.guia.abierta
         elif accion == "seguir":
             self.seguir_gigante()
         elif accion == "guardar":
@@ -183,7 +185,7 @@ class Simulacion:
         poder = self.panel.herramienta
         if poder == "plantas":
             for _ in range(8):
-                mundo.brotar_planta(lugar + self.al_azar(40))
+                mundo.brotar_planta(lugar + self.al_azar(40), self.panel.variante)
         elif poder == "remolino":
             mundo.remolinos.append(Remolino(lugar))
         elif poder in ("criaturas", "depredador", "gigante"):
@@ -196,7 +198,7 @@ class Simulacion:
                 if not mundo.hay_lugar():
                     self.representador.avisar("El mundo está lleno: sube el límite de seres")
                     return
-                mundo.agregar(especie(lugar + self.al_azar(30)))
+                mundo.agregar(especie(lugar + self.al_azar(30), raza=self.panel.variante))
         else:
             mundo.eventos.provocar(mundo, poder, lugar)
 

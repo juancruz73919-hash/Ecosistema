@@ -1,28 +1,22 @@
 from pygame import Vector2
 
-from configuracion import ajustes
+from configuracion import ajustes, especies
 from entidades.organismo import Organismo
 from sistemas import sentidos
 
 
 class Depredador(Organismo):
-    """Acecha a las criaturas, las persigue a toda velocidad y las absorbe.
-    Se cansa rapido: si la presa aguanta la carrera, se salva."""
+    """Acecha a las criaturas, las persigue y las absorbe. Si la presa aguanta
+    la carrera, se salva.
+
+    Hay dos razas. El coloso es lento, pero grande, resistente y de mucho aliento.
+    La centella es muy rapida, pero fragil, y se queda sin aliento enseguida."""
 
     especie = "depredador"
-    formas = ("estrella", "vortice")
-    gasto = ajustes.GASTO_DEPREDADOR
-    segundos_entre_divisiones = ajustes.SEGUNDOS_ENTRE_CAMADAS
+    razas = tuple(especies.DEPREDADORES)
 
-    rasgos = {
-        "velocidad": ajustes.VELOCIDAD_DEPREDADOR,
-        "radio_adulto": ajustes.RADIO_DEPREDADOR,
-        "rango_olfato": ajustes.OLFATO_DEPREDADOR,
-        "rango_visual": ajustes.VISTA_DEPREDADOR,
-    }
-
-    def __init__(self, posicion, madre=None):
-        super().__init__(posicion, madre)
+    def __init__(self, posicion, madre=None, raza=None):
+        super().__init__(posicion, madre, raza)
         self.aliento = 1
         self.cansado = False
 
@@ -43,11 +37,11 @@ class Depredador(Organismo):
                 self.amenaza = None
 
         if self.estado == "atacando":
-            self.aliento = max(0, self.aliento - dt / ajustes.SEGUNDOS_DE_ALIENTO)
+            self.aliento = max(0, self.aliento - dt / self.tipo.aliento)
             if self.aliento == 0:
                 self.cansado = True
         else:
-            self.aliento = min(1, self.aliento + dt / ajustes.SEGUNDOS_DE_DESCANSO)
+            self.aliento = min(1, self.aliento + dt / self.tipo.descanso)
             if self.aliento == 1:
                 self.cansado = False
 
@@ -71,7 +65,7 @@ class Depredador(Organismo):
             return False
         cerca = self.posicion.distance_to(presa.posicion) < ajustes.DISTANCIA_DE_ATAQUE
         self.estado = "atacando" if cerca else "acechando"
-        self.impulso = ajustes.IMPULSO_AL_ATACAR if cerca else 0.8
+        self.impulso = self.tipo.impulso if cerca else 0.8
         self.objetivo = presa
         return True
 

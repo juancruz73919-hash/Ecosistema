@@ -2,6 +2,7 @@
 
 from collections import deque
 
+# Cada raza de presa tiene dos familias
 FAMILIAS = ("Turquesa", "Celeste", "Azul", "Índigo", "Violeta", "Magenta")
 TONO_INICIAL, ANCHO_DE_FAMILIA = 0.45, 0.38 / 6
 
@@ -76,7 +77,8 @@ class Estadisticas:
 
     def __init__(self):
         self.series = {nombre: deque(maxlen=self.MUESTRAS)
-                       for nombre in ("Criaturas", "Depredadores", "Luminarias", "Plantas")}
+                       for nombre in ("Errantes", "Versátiles", "Devotas",
+                                      "Colosos", "Centellas", "Plantas")}
         self.familias = [0] * 6
         self.espera = 0
 
@@ -85,10 +87,12 @@ class Estadisticas:
         if self.espera > 0:
             return
         self.espera = 1
-        for nombre, lista in (("Criaturas", mundo.organismos),
-                              ("Depredadores", mundo.depredadores),
-                              ("Luminarias", mundo.luminarias), ("Plantas", mundo.alimentos)):
-            self.series[nombre].append(len(lista))
+        razas = mundo.contar_razas()
+        for nombre, raza in (("Errantes", "errante"), ("Versátiles", "versatil"),
+                             ("Devotas", "devota"), ("Colosos", "coloso"),
+                             ("Centellas", "centella")):
+            self.series[nombre].append(razas[raza])
+        self.series["Plantas"].append(len(mundo.alimentos))
         self.familias = [0] * 6
         for organismo in mundo.organismos:
             self.familias[familia_de(organismo.tono)] += 1

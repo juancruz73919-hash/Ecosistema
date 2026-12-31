@@ -8,6 +8,7 @@ from pathlib import Path
 from pygame import Vector2
 
 from configuracion import ajustes
+from configuracion.especies import PLANTAS, PRESAS, RAZAS
 from entidades import organismo as modulo_organismo
 from entidades.alimento import Alimento
 from entidades.depredador import Depredador
@@ -20,7 +21,8 @@ from sistemas.nidos import Nido
 from sistemas.zonas import Zona
 
 ARCHIVO = Path(__file__).resolve().parent.parent / "partidas" / "mundo.json"
-VERSION = 1
+VERSION = 2
+PRIMERA_VERSION = 1             # sin razas ni tipos de planta; todavia se puede abrir
 CLASES = {c.especie: c for c in (Organismo, Depredador, Superdepredador)}
 CONTADORES = ("nacimientos", "fallecidos", "cazadas", "devorados",
               "brotes_pendientes", "espera_migracion", "espera_gigante")
@@ -95,7 +97,9 @@ def a_datos(mundo, controles):
 
 def desde_datos(datos):
     """Reconstruye el mundo. Si algo no cuadra lanza un error y no cambia nada."""
-    if datos["version"] != VERSION:
+    if datos["version"] == PRIMERA_VERSION:
+        _poner_al_dia(datos)
+    elif datos["version"] != VERSION:
         raise ValueError("es de otra versión")
     ancho, alto = datos["ancho"], datos["alto"]
     if not (200 <= ancho <= 20000 and 200 <= alto <= 20000):
@@ -129,7 +133,9 @@ def desde_datos(datos):
     for ser in todos:
         mundo.lista_de(ser).append(ser)
     mundo.alimentos = [
-        _restaurar(Alimento(Vector2(origen), ajustes.ENERGIA_PLANTA), p) for p in datos["plantas"]]
+        _restaurar(Alimento(Vector2(origen)), p) for p in datos["plantas"]]
+    if any(planta.tipo not in PLANTAS for planta in mundo.alimentos):
+        raise ValueError("planta desconocida")
     mundo.mapa_plantas.rehacer(mundo.alimentos)
     mundo.abonos = [_restaurar(Abono(origen, 1), a) for a in datos["abonos"]]
     mundo.huevos = [
@@ -153,12 +159,31 @@ def desde_datos(datos):
     return mundo
 
 
+def _poner_al_dia(datos):
+    """Una partida vieja no tiene razas: se deducen del color y de la figura."""
+    for ficha in datos["seres"]:
+        ser = ficha["datos"]
+        if ficha["especie"] == "criatura":
+            raza = min(PRESAS, key=lambda r: abs(sum(PRESAS[r].tonos) / 2 - ser["tono"]))
+        elif ficha["especie"] == "depredador":
+            raza = "centella" if ser["forma"] == "vortice" else "coloso"
+        else:
+            raza = "leviatan"
+        ser["raza"] = raza
+        if ser["forma"] not in RAZAS[raza].formas:
+            ser["forma"] = RAZAS[raza].formas[ser["semilla"] % len(RAZAS[raza].formas)]
+    for huevo in datos["huevos"]:
+        huevo["madre"]["raza"] = "leviatan"
+
+
 def _ser(ficha, origen):
     ser = _restaurar(CLASES[ficha["especie"]](origen), ficha["datos"])
-    if ser.forma not in ser.formas or not 3 <= ser.simetria <= 8:
+    if ser.raza not in ser.razas or ser.forma not in ser.tipo.formas or not 3 <= ser.simetria <= 8:
         raise ValueError("figura desconocida")
-    if "cuerpo" in ficha and len(ficha["cuerpo"]) == len(ser.cuerpo):
-        ser.cuerpo = [Vector2(x, y) for x, y in ficha["cuerpo"]]
+    if "cuerpo" in ficha:
+        cuerpo = [Vector2(x, y) for x, y in ficha["cuerpo"]] or [ser.posicion]
+        # Si el cuerpo guardado es mas corto, los segmentos que faltan van al final
+        ser.cuerpo = [Vector2(cuerpo[min(i, len(cuerpo) - 1)]) for i in range(len(ser.cuerpo))]
     return ser
 
 

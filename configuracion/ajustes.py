@@ -14,19 +14,17 @@ FPS = 60
 
 TITULO = "Ecosistema"
 
+# Lo propio de cada raza y de cada planta esta en especies.py
+
 # --- Criaturas (las que comen plantas) ---
 CANTIDAD_CRIATURAS = 400
 VIDA_MAXIMA = 100
 ENERGIA_MAXIMA = 100
-RADIO_CRIATURA = 12
-VELOCIDAD_CRIATURA = 55          # pixeles por segundo
 GIRO_CRIATURA = 3.5              # radianes por segundo
 VARIACION_INDIVIDUAL = 0.2       # los primeros nacen hasta un 20 % distintos
 
 # Olfato: detecta en todas las direcciones, pero cerca y con poca precision
-RANGO_OLFATO = 75
 # Vista: llega mas lejos y es exacta, pero solo ve hacia adelante
-RANGO_VISUAL = 140
 ANGULO_VISUAL = 100              # apertura total en grados
 SEGUNDOS_ENTRE_PERCEPCIONES = 0.2
 
@@ -70,18 +68,9 @@ SEGUNDOS_DE_ALERTA = 0.7         # lo que dura el destello de peligro
 CANTIDAD_DEPREDADORES = 20
 DEPREDADORES_MAXIMOS = 36
 PRESAS_POR_DEPREDADOR = 20       # con menos presas que esto no se dividen
-RADIO_DEPREDADOR = 17
-VELOCIDAD_DEPREDADOR = 50
-OLFATO_DEPREDADOR = 95
-VISTA_DEPREDADOR = 180
 HAMBRE_PARA_CAZAR = 0.45
-IMPULSO_AL_ATACAR = 2.1
 DISTANCIA_DE_ATAQUE = 110
-SEGUNDOS_DE_ALIENTO = 2.2        # cuanto aguanta corriendo
-SEGUNDOS_DE_DESCANSO = 5         # cuanto tarda en recuperar el aliento
 ENERGIA_POR_PRESA = 55
-GASTO_DEPREDADOR = 0.95          # comparado con una criatura
-SEGUNDOS_ENTRE_CAMADAS = 70
 
 # --- Superdepredador: enorme, raro, y solo caza depredadores ---
 GIGANTES_MAXIMOS = 2
@@ -90,8 +79,9 @@ RADIO_GIGANTE = 44
 VELOCIDAD_GIGANTE = 62
 OLFATO_GIGANTE = 260
 VISTA_GIGANTE = 430
-SEGMENTOS_GIGANTE = 22
+SEGMENTOS_GIGANTE = 26
 ENERGIA_POR_DEPREDADOR = 45
+MORDISCO_GIGANTE = 65           # vida que le quita a un coloso si no se lo traga
 GASTO_GIGANTE = 0.6
 LONGEVIDAD_GIGANTE = 480
 SEGUNDOS_ENTRE_RUGIDOS = 16
@@ -109,7 +99,7 @@ ENERGIA_DE_LUMINARIA = 0.8       # por segundo, para su anfitriona
 # Si una especie desaparece, llega una nueva desde el borde
 SEGUNDOS_PARA_MIGRAR = 20
 TAMANO_DE_MIGRACION = 12
-MINIMO_DE_CRIATURAS = 30
+MINIMO_POR_RAZA = 15            # criaturas; para depredadores son 2
 
 # --- Plantas ---
 PLANTAS_INICIALES = 500
@@ -149,9 +139,8 @@ COLOR_FONDO = (0, 0, 0)          # de noche
 COLOR_DIA = (5, 13, 24)          # de dia, apenas un tinte
 COLOR_POLVO = (150, 15, 60)
 COLOR_VISTA = (0, 235, 255)
-TONOS_DE_FAMILIA = (0.47, 0.55, 0.65, 0.77)  # turquesa, celeste, azul, violeta
-TONO_MINIMO, TONO_MAXIMO = 0.45, 0.83        # el verde y el rojo estan ocupados
 COLOR_DEPREDADOR = (255, 30, 75)
+COLOR_CENTELLA = (255, 95, 20)
 COLOR_GIGANTE = (255, 185, 45)
 COLOR_LUMINARIA = (255, 238, 210)
 COLOR_OASIS = (0, 170, 110)
