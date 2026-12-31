@@ -1,5 +1,5 @@
 """Vista y olfato. Sirven para cualquier especie: "planta", "criatura"
-y, mas adelante, "depredador"."""
+y "depredador"."""
 
 import math
 
@@ -21,11 +21,11 @@ def oler(organismo, objetos):
     ]
 
 
-def ver(organismo, objetos):
+def ver(organismo, objetos, alcance=1):
     """Detecta lo que este dentro del rango y delante de los ojos."""
     vistos = []
     for objeto in objetos:
-        if organismo.posicion.distance_to(objeto.posicion) > organismo.rango_visual:
+        if organismo.posicion.distance_to(objeto.posicion) > organismo.rango_visual * alcance:
             continue
         desvio = normalizar_angulo(angulo_hacia(organismo, objeto) - organismo.direccion)
         if abs(desvio) <= organismo.angulo_visual / 2:
@@ -36,7 +36,7 @@ def ver(organismo, objetos):
 def mas_cercano(organismo, objetos, especie):
     candidatos = [
         objeto for objeto in objetos
-        if objeto.especie == especie and not getattr(objeto, "absorbida", False)
+        if objeto.especie == especie and objeto.disponible
     ]
     return min(
         candidatos,
