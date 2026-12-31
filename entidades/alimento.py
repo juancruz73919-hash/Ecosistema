@@ -1,11 +1,28 @@
+import random
+
+from configuracion import ajustes
+
+
 class Alimento:
-    def __init__(self , posicion: int , valor_energetico: int ):
+    """Una planta: crece hasta madurar y luego puede ser absorbida."""
+
+    especie = "planta"
+
+    def __init__(self, posicion, valor_energetico):
         self.posicion = posicion
-        self.valor_energetico = valor_energetico
+        self.valor_maximo = valor_energetico
+        self.valor_energetico = valor_energetico * 0.25
+        self.semilla = random.randrange(1_000_000)
+        self.edad = 0
+        self.absorbida = False      # True cuando ya esta dentro de una celula
 
+    @property
+    def radio(self):
+        return 4 + 9 * self.valor_energetico / self.valor_maximo
 
-    def consumir():
-        pass
-
-    def consumido():
-        pass
+    def actualizar(self, dt):
+        self.edad += dt
+        self.valor_energetico = min(
+            self.valor_maximo,
+            self.valor_energetico + ajustes.CRECIMIENTO_PLANTA * dt,
+        )
