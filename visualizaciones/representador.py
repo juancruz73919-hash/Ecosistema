@@ -4,18 +4,11 @@ import random
 import pygame
 
 from configuracion import ajustes
+from visualizaciones.efectos import Estelas, Particulas, Polvo
+from visualizaciones.luz import SUMAR, Luz, atenuar, color_de_tono, mezclar
 
-SUMAR = pygame.BLEND_RGB_ADD
-
-
-def _atenuar(color, fuerza):
-    fuerza = max(0, min(1, fuerza))
-    return tuple(int(canal * fuerza) for canal in color)
-
-
-def _mezclar(color, otro, cuanto):
-    cuanto = max(0, min(1, cuanto))
-    return tuple(a + (b - a) * cuanto for a, b in zip(color, otro))
+BLANCO = (255, 255, 255)
+ANGULO_DORADO = 2.39996
 
 
 def _borde_del_circulo(angulo, distancia, hacia, radio):
@@ -32,270 +25,273 @@ class Representador:
     def __init__(self, pantalla):
         self.pantalla = pantalla
         self.fuente = pygame.font.Font(None, 20)
-        self.luces = {}
+        self.luz = Luz(pantalla)
         self.capa_sentidos = pygame.Surface(pantalla.get_size())
-        self.estela = pygame.Surface(pantalla.get_size())
-        self.espera_resta = 0
         self.ver_sentidos = False
-        self.seleccionado = None
-
-        ancho, alto = pantalla.get_size()
-        self.polvo = [
-            (random.randrange(ancho), random.randrange(alto), random.uniform(0, math.tau))
-            for _ in range(ancho * alto // 4500)
-        ]
+        self.limpiar()
 
     def limpiar(self):
         self.seleccionado = None
-        self.estela.fill((0, 0, 0))
-
-    # --- Luz neon ---
-
-    def luz(self, color, radio, punto):
-        """Imagen de un resplandor, con un punto solido en el centro.
-        Se guarda para no calcularla en cada cuadro."""
-        # Agrupar colores parecidos evita guardar miles de imagenes
-        color = tuple(min(255, (canal + 8) // 16 * 16) for canal in color)
-        if radio > 12:
-            radio = radio // 4 * 4
-        clave = (color, radio, punto)
-        if clave not in self.luces:
-            if len(self.luces) > 1500:
-                self.luces.clear()
-            imagen = pygame.Surface((radio * 2 + 1, radio * 2 + 1))
-            for r in range(radio, 0, -1):
-                brillo = 0.45 * (1 - r / (radio + 1)) ** 2
-                pygame.draw.circle(imagen, _atenuar(color, brillo), (radio, radio), r)
-            if punto:
-                pygame.draw.circle(imagen, color, (radio, radio), punto)
-            self.luces[clave] = imagen
-        return self.luces[clave]
-
-    def brillar(self, x, y, color, radio, punto=0):
-        imagen = self.luz(color, radio, punto)
-        mitad = imagen.get_width() // 2
-        self.pantalla.blit(imagen, (x - mitad, y - mitad), special_flags=SUMAR)
-
-    def dibujar_estela(self, mundo, dt):
-        """La luz que dejan al moverse: una capa que se apaga poco a poco."""
-        if dt > 0:
-            queda = int(255 * math.exp(-dt / ajustes.SEGUNDOS_DE_ESTELA))
-            self.estela.fill((queda, queda, queda), special_flags=pygame.BLEND_RGB_MULT)
-            # Multiplicar redondea y nunca llega a negro; restar lo termina
-            self.espera_resta += dt
-            if self.espera_resta >= 0.05:
-                self.espera_resta = 0
-                self.estela.fill((1, 1, 1), special_flags=pygame.BLEND_RGB_SUB)
-
-            for organismo in mundo.organismos:
-                color = self.color_membrana(organismo)
-                fuerza = 0.4 + 0.6 * organismo.vida / ajustes.VIDA_MAXIMA
-                color = _atenuar(color, fuerza)
-                # Sale de la parte de atras, para no tapar el interior
-                cola = organismo.posicion - pygame.Vector2(
-                    math.cos(organismo.direccion), math.sin(organismo.direccion)
-                ) * organismo.radio * 0.8
-                self._dejar_luz(cola, color, int(organismo.radio * 1.5))
-                self._dejar_luz(cola, _mezclar(color, (255, 255, 255), 0.25), 7, 2)
-                # Chispas sueltas que quedan flotando detras
-                if random.random() < 14 * dt:
-                    angulo = organismo.direccion + math.pi + random.uniform(-0.9, 0.9)
-                    chispa = organismo.posicion + pygame.Vector2(
-                        math.cos(angulo), math.sin(angulo)) * organismo.radio
-                    self._dejar_luz(chispa, _mezclar(color, (255, 255, 255), 0.4), 5, 1)
-
-        self.pantalla.blit(self.estela, (0, 0), special_flags=SUMAR)
-
-    def _dejar_luz(self, posicion, color, radio, punto=0):
-        # MAX en vez de sumar: asi no se quema cuando la celula esta quieta
-        imagen = self.luz(color, radio, punto)
-        mitad = imagen.get_width() // 2
-        self.estela.blit(imagen, (posicion.x - mitad, posicion.y - mitad),
-                         special_flags=pygame.BLEND_RGB_MAX)
-
-    def resplandecer(self):
-        """Difumina la escena y la suma encima: todo lo claro irradia luz."""
-        tamano = self.pantalla.get_size()
-        chica = pygame.transform.smoothscale(
-            self.pantalla, (tamano[0] // 5, tamano[1] // 5))
-        minima = pygame.transform.smoothscale(
-            chica, (tamano[0] // 15, tamano[1] // 15))
-        chica.blit(pygame.transform.smoothscale(minima, chica.get_size()), (0, 0),
-                   special_flags=SUMAR)
-        fuerza = int(255 * ajustes.FUERZA_RESPLANDOR)
-        chica.fill((fuerza, fuerza, fuerza), special_flags=pygame.BLEND_RGB_MULT)
-        self.pantalla.blit(pygame.transform.smoothscale(chica, tamano), (0, 0),
-                           special_flags=SUMAR)
+        self.estelas = Estelas()
+        self.particulas = Particulas()
+        self.polvo = Polvo(*self.pantalla.get_size())
 
     # --- Escena ---
 
     def dibujar_mundo(self, mundo, dt=0):
-        if self.seleccionado not in mundo.organismos:
+        if self.seleccionado and not self.seleccionado.disponible:
             self.seleccionado = None
+        if dt > 0:
+            self.animar(mundo, dt)
 
-        self.dibujar_fondo()
-        self.dibujar_estela(mundo, dt)
+        ambiente = mundo.ambiente
+        fondo = [int(c) for c in mezclar(ajustes.COLOR_FONDO, ajustes.COLOR_DIA, ambiente.luz)]
+        self.pantalla.fill(fondo)
+        self.estelas.dibujar(self.luz, fondo)
+        self.polvo.dibujar(self.luz, ambiente)
 
+        for abono in mundo.abonos:
+            self.dibujar_abono(abono)
         for planta in mundo.alimentos:
             self.dibujar_comida(planta)
-        for organismo in mundo.organismos:
-            self.dibujar_organismo(organismo)
-        for organismo, tiempo in mundo.muertes:
-            avance = tiempo / 1.5
-            self.dibujar_organismo(organismo, 1 - avance, 1 + avance * 1.5)
+        for organismo in mundo.organismos + mundo.depredadores:
+            self.dibujar_organismo(organismo, mundo)
+        self.particulas.dibujar(self.luz)
 
-        self.resplandecer()
+        # De noche el neon resalta mas
+        self.luz.resplandecer(ajustes.FUERZA_RESPLANDOR * (1.35 - 0.5 * ambiente.luz))
         self.dibujar_sentidos(mundo)
         self.dibujar_textos(mundo)
 
-    def dibujar_fondo(self):
-        self.pantalla.fill(ajustes.COLOR_FONDO)
-        tiempo = pygame.time.get_ticks() / 1000
-        for x, y, fase in self.polvo:
-            fuerza = 0.45 + 0.3 * math.sin(tiempo * 0.8 + fase)
-            self.brillar(x, y, _atenuar(ajustes.COLOR_POLVO, fuerza), 4, 1)
+    def animar(self, mundo, dt):
+        self.polvo.actualizar(mundo.ambiente, dt)
+        self.estelas.actualizar(mundo, self.color_membrana, dt)
+        self.particulas.actualizar(mundo.ambiente, dt)
+
+        for organismo in mundo.organismos + mundo.depredadores:
+            if random.random() < 9 * dt:
+                atras = organismo.posicion - pygame.Vector2(
+                    math.cos(organismo.direccion), math.sin(organismo.direccion)
+                ) * organismo.radio
+                color = mezclar(self.color_membrana(organismo), BLANCO, 0.4)
+                self.particulas.soltar(atras, color, 1, 14, 1.3, 4)
+
+        for suceso in mundo.sucesos:
+            organismo = suceso.organismo
+            color = self.color_membrana(organismo)
+            if suceso.tipo == "morir":
+                # El cuerpo se deshace en particulas
+                self.particulas.soltar(organismo.posicion, color, 34, 16, 5, organismo.radio)
+                self.particulas.soltar(organismo.posicion, BLANCO, 10, 30, 2.5, 3)
+            elif suceso.tipo == "dividir":
+                self.particulas.soltar(organismo.posicion, color, 14, 55, 1.2, 6)
+            elif suceso.tipo == "cazar":
+                presa = organismo.absorcion.alimento
+                self.particulas.soltar(
+                    presa.posicion, self.color_membrana(presa), 26, 80, 1.5, 6)
+            elif suceso.tipo == "comer":
+                self.particulas.soltar(
+                    organismo.absorcion.alimento.posicion, ajustes.COLOR_PLANTA, 6, 40, 1, 6)
+
+    def dibujar_abono(self, abono):
+        """Tierra fertil: un resplandor que crece hasta que brotan plantas."""
+        avance = 1 - abono.espera / ajustes.SEGUNDOS_PARA_ABONAR
+        self.luz.brillar(*abono.posicion, atenuar(ajustes.COLOR_BROTE, 0.2 + 0.5 * avance),
+                         int(18 + 26 * avance))
 
     def dibujar_comida(self, planta):
         """Un racimo de puntos en espiral, como una flor vista desde arriba."""
         x, y = planta.posicion
         madurez = planta.valor_energetico / planta.valor_maximo
         latido = 0.85 + 0.15 * math.sin(planta.edad * 2 + planta.semilla)
-        self.brillar(x, y, _atenuar(ajustes.COLOR_BROTE, latido), int(planta.radio * 3))
-        self.brillar(x, y, ajustes.COLOR_PLANTA, int(planta.radio * 1.2))
+        self.luz.brillar(x, y, atenuar(ajustes.COLOR_BROTE, latido), int(planta.radio * 3))
+        self.luz.brillar(x, y, ajustes.COLOR_PLANTA, int(planta.radio * 1.2))
 
         giro = planta.semilla + math.sin(planta.edad * 0.8 + planta.semilla) * 0.15
         cantidad = 4 + int(17 * madurez)
         for i in range(cantidad):
             distancia = planta.radio * math.sqrt(i / cantidad)
-            angulo = giro + i * 2.39996
-            color = ajustes.COLOR_PLANTA if i % 3 else ajustes.COLOR_BROTE
-            self.brillar(
-                x + math.cos(angulo) * distancia,
-                y + math.sin(angulo) * distancia,
-                color, 5, 1,
+            angulo = giro + i * ANGULO_DORADO
+            self.luz.brillar(
+                x + math.cos(angulo) * distancia, y + math.sin(angulo) * distancia,
+                ajustes.COLOR_PLANTA if i % 3 else ajustes.COLOR_BROTE, 5, 1,
             )
 
+    # --- Celulas ---
+
     def color_membrana(self, organismo):
-        """Azul cuando esta satisfecha, violeta a medida que siente hambre."""
-        color = _mezclar(ajustes.COLOR_MEMBRANA, ajustes.COLOR_HAMBRE,
-                         (organismo.hambre - 0.35) / 0.5)
-        return _mezclar(color, (255, 255, 255), organismo.miedo * 0.6)
+        """Cada familia tiene su color, que cambia poco a poco al heredarse.
+        Palidece y titila con el hambre, y se aclara con el miedo."""
+        if organismo.especie == "depredador":
+            color = ajustes.COLOR_DEPREDADOR
+        else:
+            color = color_de_tono(organismo.tono, 1 - 0.55 * max(0, organismo.hambre - 0.5))
+            color = mezclar(color, BLANCO, organismo.miedo * 0.3)
+        apagon = max(0, organismo.hambre - 0.6) * (0.9 + 0.5 * math.sin(organismo.edad * 7))
+        vida = 0.4 + 0.6 * organismo.vida / ajustes.VIDA_MAXIMA
+        return atenuar(color, vida * (1 - apagon))
 
-    def dibujar_organismo(self, organismo, opacidad=1, escala=1):
-        """Una celula de puntos: membrana, interior y nucleo.
-        Se va apagando a medida que pierde vida."""
+    def dibujar_organismo(self, organismo, mundo):
+        """Una celula de puntos: membrana, cilios, interior y nucleo."""
         x, y = organismo.posicion
-        radio = organismo.radio * escala
+        self.rumbo = math.cos(organismo.direccion), math.sin(organismo.direccion)
+        radio = organismo.radio
         t = organismo.edad
-        fuerza = opacidad * (0.4 + 0.6 * organismo.vida / ajustes.VIDA_MAXIMA)
-
-        membrana = _atenuar(self.color_membrana(organismo), fuerza)
-        self.brillar(x, y, _atenuar(membrana, 0.55), int(radio * 2.6))
+        membrana = self.color_membrana(organismo)
+        self.luz.brillar(x, y, atenuar(membrana, 0.55), int(radio * 2.6))
 
         # Al dividirse la celula son dos circulos que se separan
-        avance = organismo.division or 0
         separacion = 0
+        largo, ancho = self.estirar(organismo)
         if organismo.division is not None:
-            separacion = organismo.separacion_al_dividirse(avance)
-            radio = organismo.radio_al_dividirse(avance)
+            separacion = organismo.separacion_al_dividirse(organismo.division)
+            radio = organismo.radio_al_dividirse(organismo.division)
+            largo = ancho = 1
 
-        self.dibujar_membrana(organismo, radio, separacion, membrana)
-        self.dibujar_absorcion(organismo, fuerza)
+        bordes = self.calcular_membrana(organismo, radio, separacion)
+        cantidad = len(bordes)
+        for i, borde in enumerate(bordes):
+            angulo = i / cantidad * math.tau
+            adelante = math.cos(angulo) * borde * largo
+            lado = math.sin(angulo) * borde * ancho
+            self._punto(organismo, adelante, lado, membrana, 6, 1)
+
+            # Cilios: mas largos cuanto mejor es el olfato
+            if i % 4 == 0 and not separacion:
+                for paso in (1, 2):
+                    alcance = 1 + 0.16 * paso * organismo.proporcion("rango_olfato") ** 2
+                    vaiven = math.sin(t * 5 + i) * 0.12 * paso
+                    a = angulo + vaiven
+                    self._punto(organismo, math.cos(a) * borde * alcance * largo,
+                                math.sin(a) * borde * alcance * ancho,
+                                atenuar(membrana, 0.75 - 0.25 * paso), 4, 1)
+
+        self.dibujar_absorcion(organismo, membrana)
 
         # El interior muestra la energia: mas puntos, mejor alimentada
         azar = random.Random(organismo.semilla)
-        color = _atenuar(ajustes.COLOR_INTERIOR, fuerza)
+        vida = 0.4 + 0.6 * organismo.vida / ajustes.VIDA_MAXIMA
+        if organismo.especie == "depredador":
+            color = atenuar(ajustes.COLOR_INTERIOR_DEPREDADOR, vida)
+        else:
+            color = atenuar(color_de_tono(min(0.9, organismo.tono + 0.09), 0.8), vida)
         for i in range(4 + int(14 * organismo.energia / ajustes.ENERGIA_MAXIMA)):
             distancia = radio * 0.75 * math.sqrt(azar.random())
             angulo = azar.uniform(0, math.tau) + math.sin(t * 0.7 + distancia) * 0.6
             mitad = separacion if i % 2 else -separacion
-            self._punto_celula(
-                organismo,
-                math.cos(angulo) * distancia, math.sin(angulo) * distancia + mitad,
-                color, 5, 1,
-            )
+            self._punto(organismo, math.cos(angulo) * distancia * largo,
+                        math.sin(angulo) * distancia * ancho + mitad, color, 5, 1)
 
-        blanco = _atenuar(ajustes.COLOR_NUCLEO, fuerza)
+        # El nucleo mira hacia adelante y es mayor cuanto mejor es la vista
+        vista = organismo.proporcion("rango_visual")
         for mitad in {separacion, -separacion}:
-            self._punto_celula(organismo, radio * 0.25, mitad, blanco, 10, 2)
+            self._punto(organismo, radio * 0.35, mitad, atenuar(BLANCO, vida),
+                        int(10 * vista), 3 if vista > 1.2 else 2)
 
-    def dibujar_membrana(self, organismo, radio, separacion, color):
+        if organismo.alerta > 0:
+            self.dibujar_alerta(organismo)
+
+    def estirar(self, organismo):
+        """Las veloces son alargadas, y todas se contraen con cada brazada."""
+        largo = 1 + 0.45 * (organismo.proporcion("velocidad") - 1)
+        largo += 0.09 * math.sin(organismo.nado)
+        largo = max(0.8, min(1.45, largo))
+        return largo, 1 / largo
+
+    def calcular_membrana(self, organismo, radio, separacion):
+        """Distancia del centro al borde en cada direccion."""
         t = organismo.edad
-        cantidad = 36
+        cantidad = 44 if organismo.especie == "depredador" else 36
         angulos = [i / cantidad * math.tau for i in range(cantidad)]
+        lobulos = round(organismo.lobulos)
+        relieve = organismo.relieve
+        temblor = organismo.temblor * 0.07
         bordes = []
         for angulo in angulos:
-            onda = (
-                math.sin(angulo * 3 + t * 2.2 + organismo.fase)
-                + math.sin(angulo * 2 - t * 1.5)
-            ) * 0.05
+            onda = relieve * math.sin(angulo * lobulos + t * 1.8 + organismo.fase)
+            if organismo.especie == "depredador":
+                # Picos en vez de ondas
+                onda = relieve * (2 * abs(math.sin(angulo * lobulos / 2 + t * 0.9)) ** 3 - 0.4)
+            onda += 0.04 * math.sin(angulo * 2 - t * 1.5)
+            onda += temblor * math.sin(angulo * 5 + t * 26)
             if separacion:
                 borde = max(
                     _borde_del_circulo(angulo, separacion, math.pi / 2, radio),
                     _borde_del_circulo(angulo, separacion, -math.pi / 2, radio),
                 )
-                bordes.append(borde * (1 + onda * 0.5))
+                bordes.append(borde * (1 + onda * 0.4))
             else:
                 bordes.append(radio * (1 + onda))
 
         absorcion = organismo.absorcion
         if absorcion:
-            # La membrana se estira hasta rodear la planta y luego se recoge
+            # La membrana se estira hasta rodear el alimento y luego se recoge
             distancia = absorcion.desplazamiento.length()
             hacia = math.atan2(absorcion.desplazamiento.y, absorcion.desplazamiento.x)
             hacia -= organismo.direccion
             abrazo = min(1, absorcion.avance * 5)
-            radio_planta = absorcion.radio * (1 - 0.5 * absorcion.avance) + 5
+            radio_dentro = absorcion.radio * (1 - 0.5 * absorcion.avance) + 5
             for i, angulo in enumerate(angulos):
-                borde = _borde_del_circulo(angulo, distancia, hacia, radio_planta)
+                borde = _borde_del_circulo(angulo, distancia, hacia, radio_dentro)
                 bordes[i] += max(0, borde - bordes[i]) * abrazo
             for _ in range(2):
                 bordes = [
                     (bordes[i - 1] + 2 * bordes[i] + bordes[(i + 1) % cantidad]) / 4
                     for i in range(cantidad)
                 ]
+        return bordes
 
-        for angulo, borde in zip(angulos, bordes):
-            self._punto_celula(
-                organismo, math.cos(angulo) * borde, math.sin(angulo) * borde, color, 6, 1)
-
-    def dibujar_absorcion(self, organismo, fuerza):
-        """Los puntos de la planta se reparten por la celula y toman su color."""
+    def dibujar_absorcion(self, organismo, membrana):
+        """Los puntos del alimento se reparten por la celula y toman su color."""
         absorcion = organismo.absorcion
         if not absorcion:
             return
         avance = absorcion.avance
-        planta = absorcion.planta
+        alimento = absorcion.alimento
+        if alimento.especie == "planta":
+            propio = ajustes.COLOR_PLANTA
+            cantidad = 4 + int(17 * alimento.valor_energetico / alimento.valor_maximo)
+        else:
+            propio = color_de_tono(alimento.tono)
+            cantidad = 26
+
         centro = organismo.posicion + absorcion.desplazamiento
-        queda = min(1, (1 - avance) * 2.5) * fuerza
+        queda = min(1, (1 - avance) * 2.5)
+        self.luz.brillar(centro.x, centro.y, atenuar(propio, queda * 0.8),
+                         int(absorcion.radio * 2 + organismo.radio * avance))
 
-        self.brillar(centro.x, centro.y, _atenuar(ajustes.COLOR_PLANTA, queda),
-                     int(absorcion.radio * 2 + organismo.radio * avance))
-
-        cantidad = 4 + int(17 * planta.valor_energetico / planta.valor_maximo)
         extension = absorcion.radio + (organismo.radio * 0.8 - absorcion.radio) * avance
-        color = _mezclar(ajustes.COLOR_PLANTA, ajustes.COLOR_MEMBRANA, avance * 1.2 - 0.2)
+        color = atenuar(mezclar(propio, membrana, avance * 1.2 - 0.2), queda)
         for i in range(cantidad):
             distancia = extension * math.sqrt(i / cantidad)
-            angulo = planta.semilla + i * 2.39996 + avance * 3
-            self.brillar(
-                centro.x + math.cos(angulo) * distancia,
-                centro.y + math.sin(angulo) * distancia,
-                _atenuar(color, queda), 5, 1,
-            )
+            angulo = alimento.semilla + i * ANGULO_DORADO + avance * 3
+            self.luz.brillar(centro.x + math.cos(angulo) * distancia,
+                             centro.y + math.sin(angulo) * distancia, color, 5, 1)
 
-    def _punto_celula(self, organismo, adelante, lado, color, radio, punto):
-        coseno, seno = math.cos(organismo.direccion), math.sin(organismo.direccion)
-        self.brillar(
+    def dibujar_alerta(self, organismo):
+        """Destello con el que una criatura avisa que hay peligro."""
+        x, y = organismo.posicion
+        self.luz.brillar(x, y, atenuar(BLANCO, organismo.alerta), int(organismo.radio * 3.5))
+        radio = organismo.radio + (1 - organismo.alerta) * 60
+        for i in range(28):
+            angulo = i / 28 * math.tau
+            self.luz.brillar(x + math.cos(angulo) * radio, y + math.sin(angulo) * radio,
+                             atenuar(BLANCO, organismo.alerta * 0.8), 5, 1)
+
+    def _punto(self, organismo, adelante, lado, color, radio, punto):
+        coseno, seno = self.rumbo
+        self.luz.brillar(
             organismo.posicion.x + adelante * coseno - lado * seno,
             organismo.posicion.y + adelante * seno + lado * coseno,
             color, radio, punto,
         )
 
+    # --- Sentidos ---
+
     def dibujar_sentidos(self, mundo):
         """Circulo = olfato. Cono = vista. Lineas = lo que esta detectando."""
         if self.ver_sentidos:
-            visibles = mundo.organismos
+            visibles = mundo.organismos + mundo.depredadores
         elif self.seleccionado:
             visibles = [self.seleccionado]
         else:
@@ -312,16 +308,17 @@ class Representador:
             capa.fill((0, 0, 0), zona)
             fuerza = 1 if organismo is self.seleccionado else 0.45
 
+            vista = organismo.rango_visual * mundo.ambiente.alcance_visual()
             apertura = organismo.angulo_visual
             cono = [centro]
             for i in range(17):
                 angulo = organismo.direccion - apertura / 2 + apertura * i / 16
                 cono.append(centro + pygame.Vector2(
-                    math.cos(angulo), math.sin(angulo)) * organismo.rango_visual)
-            pygame.draw.polygon(capa, _atenuar(ajustes.COLOR_MEMBRANA, 0.13 * fuerza), cono)
-            pygame.draw.aalines(capa, _atenuar(ajustes.COLOR_MEMBRANA, 0.4 * fuerza), True, cono)
+                    math.cos(angulo), math.sin(angulo)) * vista)
+            pygame.draw.polygon(capa, atenuar(ajustes.COLOR_VISTA, 0.13 * fuerza), cono)
+            pygame.draw.aalines(capa, atenuar(ajustes.COLOR_VISTA, 0.4 * fuerza), True, cono)
 
-            color = _atenuar(ajustes.COLOR_PELIGRO, 0.8 * fuerza)
+            color = atenuar(ajustes.COLOR_PELIGRO, 0.8 * fuerza)
             for i in range(60):
                 angulo = i / 60 * math.tau
                 punto = centro + pygame.Vector2(
@@ -331,10 +328,10 @@ class Representador:
             if organismo is self.seleccionado:
                 for objeto in organismo.olidos:
                     pygame.draw.aaline(
-                        capa, _atenuar(ajustes.COLOR_PELIGRO, 0.6), centro, objeto.posicion)
+                        capa, atenuar(ajustes.COLOR_PELIGRO, 0.6), centro, objeto.posicion)
                 for objeto in organismo.vistos:
                     pygame.draw.aaline(
-                        capa, _atenuar(ajustes.COLOR_MEMBRANA, 0.7), centro, objeto.posicion)
+                        capa, atenuar(ajustes.COLOR_VISTA, 0.7), centro, objeto.posicion)
 
             self.pantalla.blit(capa, zona, zona, special_flags=SUMAR)
 
@@ -345,29 +342,46 @@ class Representador:
 
     def dibujar_textos(self, mundo):
         self.escribir(
-            f"Criaturas: {len(mundo.organismos)}    Plantas: {len(mundo.alimentos)}    "
-            f"Nacidas: {mundo.nacimientos}    Muertas: {mundo.fallecidas}", 12, 12)
+            f"Criaturas: {len(mundo.organismos)}   Depredadores: {len(mundo.depredadores)}   "
+            f"Plantas: {len(mundo.alimentos)}   Nacidas: {mundo.nacimientos}   "
+            f"Muertas: {mundo.fallecidas}   Cazadas: {mundo.cazadas}", 12, 12)
+        self.dibujar_reloj(mundo)
         self.escribir(
-            "Clic: ver una criatura    S: sentidos    Espacio: pausa    R: reiniciar",
-            12, mundo.alto - 24, _atenuar(ajustes.COLOR_TEXTO, 0.6))
+            "Clic: ver un ser vivo   S: sentidos   M: sonido   Espacio: pausa   R: reiniciar",
+            12, mundo.alto - 24, atenuar(ajustes.COLOR_TEXTO, 0.6))
 
         organismo = self.seleccionado
-        if organismo:
-            # Oscurece el fondo del panel para que se lea sobre el brillo
-            self.pantalla.fill((90, 90, 90), (4, 34, 262, 128),
-                               special_flags=pygame.BLEND_RGB_MULT)
-            self.dibujar_barra("Vida", organismo.vida / ajustes.VIDA_MAXIMA,
-                               ajustes.COLOR_PELIGRO, 40)
-            self.dibujar_barra("Energía", organismo.energia / ajustes.ENERGIA_MAXIMA,
-                               ajustes.COLOR_PLANTA, 60)
-            self.dibujar_barra("Hambre", organismo.hambre, ajustes.COLOR_HAMBRE, 80)
-            self.dibujar_barra("Miedo", organismo.miedo, ajustes.COLOR_NUCLEO, 100)
-            self.escribir(f"Olfato: {organismo.rango_olfato:.0f}    "
-                          f"Vista: {organismo.rango_visual:.0f}    "
-                          f"Generación: {organismo.generacion}", 12, 122)
-            self.escribir(f"Estado: {organismo.estado}", 12, 142)
+        if not organismo:
+            return
+        # Oscurece el fondo del panel para que se lea sobre el brillo
+        self.pantalla.fill((90, 90, 90), (4, 34, 300, 128),
+                           special_flags=pygame.BLEND_RGB_MULT)
+        self.dibujar_barra("Vida", organismo.vida / ajustes.VIDA_MAXIMA,
+                           ajustes.COLOR_PELIGRO, 40)
+        self.dibujar_barra("Energía", organismo.energia / ajustes.ENERGIA_MAXIMA,
+                           ajustes.COLOR_PLANTA, 60)
+        self.dibujar_barra("Hambre", organismo.hambre, ajustes.COLOR_HAMBRE, 80)
+        if organismo.especie == "depredador":
+            self.dibujar_barra("Aliento", organismo.aliento, ajustes.COLOR_VISTA, 100)
+        else:
+            self.dibujar_barra("Miedo", organismo.miedo, BLANCO, 100)
+        self.escribir(f"Olfato: {organismo.rango_olfato:.0f}    "
+                      f"Vista: {organismo.rango_visual:.0f}    "
+                      f"Generación: {organismo.generacion}", 12, 122)
+        self.escribir(f"Estado: {organismo.estado}", 12, 142)
+
+    def dibujar_reloj(self, mundo):
+        """Un sol que se apaga y se vuelve luna."""
+        x, y = mundo.ancho - 24, 24
+        claridad = mundo.ambiente.luz
+        color = mezclar((120, 140, 255), (255, 200, 60), claridad)
+        self.luz.brillar(x, y, color, 20)
+        self.luz.volcar()
+        pygame.draw.circle(self.pantalla, color, (x, y), 7)
+        if claridad < 0.5:
+            pygame.draw.circle(self.pantalla, (8, 10, 25), (x + 4, y - 2), 6)
 
     def dibujar_barra(self, nombre, fraccion, color, y):
         self.escribir(nombre, 12, y)
-        pygame.draw.rect(self.pantalla, _atenuar(color, 0.25), (72, y + 3, 100, 7))
+        pygame.draw.rect(self.pantalla, atenuar(color, 0.25), (72, y + 3, 100, 7))
         pygame.draw.rect(self.pantalla, color, (72, y + 3, 100 * fraccion, 7))

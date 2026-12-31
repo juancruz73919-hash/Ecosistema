@@ -2,6 +2,7 @@
 import pygame
 
 from nucleo.mundo import Mundo
+from sistemas.sonido import Sonido
 from visualizaciones.representador import Representador
 from configuracion import ajustes
 
@@ -19,6 +20,8 @@ class Simulacion:
         self.reloj = pygame.time.Clock()
 
         self.representador = Representador(self.pantalla)
+
+        self.sonido = Sonido()
 
         self.ejecutando = True
         self.pausado = False
@@ -43,12 +46,15 @@ class Simulacion:
                     self.pausado = not self.pausado
                 elif evento.key == pygame.K_s:
                     self.representador.ver_sentidos = not self.representador.ver_sentidos
+                elif evento.key == pygame.K_m:
+                    self.sonido.silencio = not self.sonido.silencio
                 elif evento.key == pygame.K_r:
                     self.reiniciar()
 
     def actualizar(self, dt):
         if not self.pausado:
             self.mundo.actualizar(dt)
+            self.sonido.actualizar(self.mundo.sucesos, dt)
 
     def iniciar(self):
         dt = 0
@@ -57,6 +63,7 @@ class Simulacion:
             self.actualizar(dt)
 
             self.representador.dibujar_mundo(self.mundo, 0 if self.pausado else dt)
+            self.mundo.sucesos.clear()
 
             pygame.display.flip()
             # Segundos desde el cuadro anterior, con tope por si se congela

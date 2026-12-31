@@ -14,15 +14,17 @@ class Alimento:
         self.valor_energetico = valor_energetico * 0.25
         self.semilla = random.randrange(1_000_000)
         self.edad = 0
-        self.absorbida = False      # True cuando ya esta dentro de una celula
+        self.disponible = True      # False cuando ya esta dentro de una celula
 
     @property
     def radio(self):
         return 4 + 9 * self.valor_energetico / self.valor_maximo
 
-    def actualizar(self, dt):
+    def actualizar(self, dt, mundo):
         self.edad += dt
         self.valor_energetico = min(
             self.valor_maximo,
-            self.valor_energetico + ajustes.CRECIMIENTO_PLANTA * dt,
+            self.valor_energetico + ajustes.CRECIMIENTO_PLANTA * mundo.fertilidad() * dt,
         )
+        # Flota con la corriente
+        self.posicion += mundo.ambiente.corriente(*self.posicion) * dt
