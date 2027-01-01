@@ -124,6 +124,11 @@ class Organismo:
         self.fase = random.uniform(0, math.tau)
         self.semilla = random.randrange(1_000_000)
 
+        # Como se ve su inercia; lo calcula visualizaciones/detalles.py
+        self.estira = self.ladeo = self.susto = 0
+        self.rumbo_visto = self.direccion
+        self.miedo_visto = 0
+
     @property
     def tipo(self):
         """Los datos de su raza."""

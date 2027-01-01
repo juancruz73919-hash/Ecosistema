@@ -6,8 +6,9 @@ import random
 import pygame
 
 from configuracion import ajustes
+from visualizaciones.formas import color_vivo
 from visualizaciones.leviatan import relampago
-from visualizaciones.luz import atenuar, color_de_tono, mezclar
+from visualizaciones.luz import atenuar, mezclar
 
 BLANCO = (255, 255, 255)
 VUELTA = math.tau
@@ -85,7 +86,7 @@ class Entorno:
             if not camara.ve(nido.posicion, nido.radio * z):
                 continue
             centro = camara.a_pantalla(*nido.posicion)
-            color = color_de_tono(nido.tono)
+            color = color_vivo(nido.tono)
             aparece = min(1, nido.edad / 3)
 
             # Frontera del territorio: se enciende cuando echan a un intruso

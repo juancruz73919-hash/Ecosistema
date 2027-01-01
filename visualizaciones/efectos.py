@@ -6,7 +6,6 @@ import random
 import pygame
 
 from configuracion import ajustes
-from visualizaciones.formas import color_de
 from visualizaciones.luz import atenuar, color_de_tono, mezclar
 
 
@@ -17,11 +16,12 @@ class Estelas:
     def __init__(self, tamano):
         # A mitad de tamano: es mas rapido y al ampliarla queda difusa
         self.capa = pygame.Surface((tamano[0] // 2, tamano[1] // 2))
-        self.anteriores = {}        # ser vivo -> su ultimo punto en el mundo
+        self.anteriores = {}        # ser vivo -> su ultimo punto y cuantos trazos lleva
         self.vista = None
         self.resto = (0, 0)
         self.espera_resta = 0
         self.tintas = {}
+        self.tenue = 1
         self.cuadro = 0
 
     def acomodar(self, camara):
@@ -65,43 +65,144 @@ class Estelas:
 
         # Cada tanto se difumina: la estela se abre como humo de luz
         self.cuadro += 1
-        if self.cuadro % 4 == 0 and camara.zoom > 0.6:
+        if self.cuadro % 9 == 0 and camara.zoom > 0.6:
             ancho, alto = self.capa.get_size()
             chica = pygame.transform.smoothscale(self.capa, (ancho // 2, alto // 2))
             pygame.transform.smoothscale(chica, (ancho, alto), self.capa)
 
         ox, oy = camara.origen()
         z = camara.zoom / 2
+        # De lejos las estelas se atenuan, para que se distinga quien las deja
+        tenue = min(1, 0.35 + 0.75 * camara.zoom)
+        if tenue != self.tenue:
+            self.tenue = tenue
+            self.tintas.clear()
         anteriores, nuevos = self.anteriores, {}
-        linea = pygame.draw.line
         for organismo in visibles:
             x, y = organismo.posicion
             antes = anteriores.get(organismo)
             if antes is None:
-                nuevos[organismo] = x, y
+                nuevos[organismo] = x, y, 0
                 continue
-            ax, ay = antes
-            # Espera a avanzar un poco: trazos mas largos y menos dibujo
-            if abs(x - ax) + abs(y - ay) < 2:
+            ax, ay, trazos = antes
+            raza = getattr(organismo, "raza", None)
+            # Espera a avanzar un poco: cada estela tiene su propio ritmo
+            if abs(x - ax) + abs(y - ay) < self.PASOS.get(raza, 2):
                 nuevos[organismo] = antes
                 continue
-            nuevos[organismo] = x, y
-            desde = (ax - ox) * z, (ay - oy) * z
-            hasta = (x - ox) * z, (y - oy) * z
-            color = color_de(organismo)
+            nuevos[organismo] = x, y, trazos + 1
+            color = organismo.color
             if color not in self.tintas:
-                self.tintas[color] = atenuar(color, 0.42), mezclar(color, (255, 255, 255), 0.12)
+                self.tintas[color] = (
+                    atenuar(color, 0.38 * tenue),
+                    atenuar(mezclar(color, (255, 255, 255), 0.15), tenue))
             suave, viva = self.tintas[color]
-            ancho = organismo.radio * z
-            if ancho > 2:
-                linea(self.capa, suave, desde, hasta, int(ancho))
-                if ancho > 5:
-                    pygame.draw.circle(self.capa, suave, hasta, ancho / 2)
-            fino = max(1, int(ancho * 0.35))
-            linea(self.capa, viva, desde, hasta, fino)
-            if fino > 2:
-                pygame.draw.circle(self.capa, viva, hasta, fino / 2)
+            self.ESTILOS.get(raza, Estelas.cinta)(
+                self, ((ax - ox) * z, (ay - oy) * z), ((x - ox) * z, (y - oy) * z),
+                organismo.radio * z, suave, viva, trazos)
         self.anteriores = nuevos
+
+    # --- Una estela por raza, para reconocerlas de lejos ---
+
+    def cinta(self, desde, hasta, ancho, suave, viva, trazos):
+        """Errante: una cinta ancha con un hilo vivo en el centro."""
+        linea = pygame.draw.line
+        if ancho > 2:
+            linea(self.capa, suave, desde, hasta, int(ancho))
+            if ancho > 5:
+                pygame.draw.circle(self.capa, suave, hasta, ancho / 2)
+        linea(self.capa, viva, desde, hasta, max(1, int(ancho * 0.3)))
+
+    def polvo(self, desde, hasta, ancho, suave, viva, trazos):
+        """Versatil: polvo de estrellas que se dispersa."""
+        pygame.draw.line(self.capa, atenuar(suave, 0.6), desde, hasta, 1)
+        for _ in range(3 if ancho > 3 else 1):
+            lugar = (hasta[0] + random.gauss(0, ancho * 0.55),
+                     hasta[1] + random.gauss(0, ancho * 0.55))
+            pygame.draw.circle(self.capa, viva, lugar, max(1, ancho * random.uniform(0.05, 0.2)))
+
+    def anillos(self, desde, hasta, ancho, suave, viva, trazos):
+        """Devota: una cadena de anillos, como burbujas."""
+        pygame.draw.line(self.capa, suave, desde, hasta, 1)
+        pygame.draw.circle(self.capa, viva, hasta,
+                           max(1.5, ancho * (0.55 if trazos % 2 else 0.34)),
+                           max(1, int(ancho * 0.14)))
+
+    def surcos(self, desde, hasta, ancho, suave, viva, trazos):
+        """Coloso: dos surcos pesados, con brasas en medio."""
+        dx, dy = hasta[0] - desde[0], hasta[1] - desde[1]
+        largo = math.hypot(dx, dy) or 1
+        nx, ny = -dy / largo * ancho * 0.6, dx / largo * ancho * 0.6
+        for lado in (1, -1):
+            pygame.draw.line(self.capa, viva, (desde[0] + nx * lado, desde[1] + ny * lado),
+                             (hasta[0] + nx * lado, hasta[1] + ny * lado),
+                             max(1, int(ancho * 0.22)))
+        if trazos % 4 == 0:
+            f = random.uniform(-0.5, 0.5)
+            pygame.draw.circle(self.capa, suave, (hasta[0] + nx * f, hasta[1] + ny * f),
+                               max(1, ancho * 0.2))
+
+    def rayo(self, desde, hasta, ancho, suave, viva, trazos):
+        """Centella: un relampago en zigzag."""
+        dx, dy = hasta[0] - desde[0], hasta[1] - desde[1]
+        largo = math.hypot(dx, dy) or 1
+        lado = (1 if trazos % 2 else -1) * max(1.5, ancho * 0.55)
+        medio = ((desde[0] + hasta[0]) / 2 - dy / largo * lado,
+                 (desde[1] + hasta[1]) / 2 + dx / largo * lado)
+        pygame.draw.lines(self.capa, viva, False, (desde, medio, hasta), max(1, int(ancho * 0.2)))
+        if trazos % 3 == 0:
+            pygame.draw.line(self.capa, suave, medio, (
+                medio[0] - dy / largo * lado * 1.6, medio[1] + dx / largo * lado * 1.6), 1)
+
+    PASOS = {"versatil": 6, "devota": 15, "coloso": 3, "centella": 11}
+    ESTILOS = {"versatil": polvo, "devota": anillos, "coloso": surcos, "centella": rayo}
+
+
+class Fragmentos:
+    """Pedazos de la figura que salen girando cuando alguien muere."""
+
+    MAXIMO = 260
+
+    def __init__(self):
+        self.lista = []     # [x, y, vx, vy, angulo, giro, edad, duracion, tamano, puntas, color]
+
+    def estallar(self, ser, color):
+        cantidad = min(6 + ser.simetria, self.MAXIMO - len(self.lista))
+        for i in range(cantidad):
+            a = i / max(1, cantidad) * math.tau + random.uniform(-0.3, 0.3)
+            rapidez = random.uniform(25, 75)
+            self.lista.append([
+                ser.posicion.x + math.cos(a) * ser.radio * 0.6,
+                ser.posicion.y + math.sin(a) * ser.radio * 0.6,
+                math.cos(a) * rapidez, math.sin(a) * rapidez, a, random.uniform(-6, 6),
+                0, random.uniform(1, 2.2), ser.radio * random.uniform(0.3, 0.65),
+                random.choice((2, 2, 3, 4)), color])
+
+    def actualizar(self, dt):
+        freno = math.exp(-1.3 * dt)
+        for f in self.lista:
+            f[0] += f[2] * dt
+            f[1] += f[3] * dt
+            f[2] *= freno
+            f[3] *= freno
+            f[4] += f[5] * dt
+            f[6] += dt
+        self.lista = [f for f in self.lista if f[6] < f[7]]
+
+    def dibujar(self, pantalla, luz, camara):
+        ox, oy = camara.origen()
+        z = camara.zoom
+        for x, y, _, _, angulo, _, edad, duracion, tamano, puntas, color in self.lista:
+            x, y, queda = (x - ox) * z, (y - oy) * z, 1 - edad / duracion
+            radio = tamano * z * (0.4 + 0.6 * queda)
+            if not (-60 < x < camara.tamano[0] + 60 and -60 < y < camara.tamano[1] + 60):
+                continue
+            tinte = mezclar(atenuar(color, queda), (255, 255, 255), 0.5 * queda * queda)
+            figura = [(x + math.cos(angulo + k * math.tau / puntas) * radio,
+                       y + math.sin(angulo + k * math.tau / puntas) * radio)
+                      for k in range(puntas)]
+            pygame.draw.lines(pantalla, tinte, puntas > 2, figura, 2 if radio > 8 else 1)
+            luz.brillar(x, y, atenuar(color, queda * 0.5), max(3, int(radio * 1.5)))
 
 
 class Particulas:
