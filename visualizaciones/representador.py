@@ -4,12 +4,14 @@ import random
 import pygame
 
 from configuracion import ajustes
+from configuracion.especies import DEPREDADORES, PLANTAS, PRESAS
 from visualizaciones import leviatan
 from visualizaciones.camara import Camara
 from visualizaciones.efectos import Estelas, Particulas, Polvo
 from visualizaciones.entorno import NOMBRES, Entorno
-from visualizaciones.formas import CUADROS, Formas, color_de
+from visualizaciones.formas import CUADROS, Formas, color_de, color_de_raza
 from visualizaciones.graficas import Graficas
+from visualizaciones.guia import Guia
 from visualizaciones.interfaz import PODERES, Panel
 from visualizaciones.luz import SUMAR, Luz, atenuar, color_de_tono, mezclar
 
@@ -25,6 +27,7 @@ class Representador:
         self.entorno = Entorno()
         self.panel = Panel()
         self.graficas = Graficas()
+        self.guia = Guia()
         self.mensaje = ""           # avisos de guardar y abrir
         self.tiempo_mensaje = 0
         self.luz = Luz(pantalla)
@@ -71,6 +74,9 @@ class Representador:
         fondo = mezclar(ajustes.COLOR_FONDO, ajustes.COLOR_DIA, ambiente.luz)
         # Cada estacion tine apenas el agua
         self.color_plantas = ambiente.color_de_plantas()
+        self.colores_de_planta = {      # cada tipo conserva su color
+            tipo: tuple(int(c) for c in mezclar(planta.color, self.color_plantas, 0.25))
+            for tipo, planta in PLANTAS.items()}
         fondo = mezclar(fondo, self.color_plantas, 0.01 + 0.01 * ambiente.luz)
         self.pantalla.fill([int(canal) for canal in fondo])
         self.dibujar_borde()
@@ -143,7 +149,10 @@ class Representador:
                     90 if fuerte else 14, 260 if fuerte else 90, 1.8 if fuerte else 0.8, 6)
                 continue
             color = color_de(organismo)
-            if suceso.tipo == "morir":
+            if suceso.tipo == "coraza":     # saltan pedazos de la coraza
+                self.particulas.soltar(organismo.posicion, BLANCO, 14, 190, 1.2, organismo.radio)
+                self.particulas.soltar(organismo.posicion, color, 26, 150, 1.8, organismo.radio)
+            elif suceso.tipo == "morir":
                 # El cuerpo se deshace en particulas
                 if organismo.especie == "superdepredador":
                     for i, segmento in enumerate(organismo.cuerpo):
@@ -162,7 +171,7 @@ class Representador:
         """El que tendria sano, sin hambre ni miedo."""
         if ser.especie == "criatura":
             return color_de_tono(round(ser.tono * 48) / 48)
-        return (ajustes.COLOR_DEPREDADOR if ser.especie == "depredador"
+        return (color_de_raza(ser.raza) if ser.especie == "depredador"
                 else ajustes.COLOR_GIGANTE)
 
     def dibujar_borde(self):
@@ -187,10 +196,11 @@ class Representador:
 
     def dibujar_planta(self, planta, x, y, radio, fuerza=1):
         madurez = round(planta.valor_energetico / planta.valor_maximo * 5)
-        color = self.color_plantas if fuerza >= 1 else atenuar(
-            self.color_plantas, max(1, round(fuerza * 4)) / 4)
+        color = self.colores_de_planta[planta.tipo]
+        if fuerza < 1:
+            color = atenuar(color, max(1, round(fuerza * 4)) / 4)
         self.luz.poner(self.formas.imagen(
-            "planta", planta.semilla % 5, madurez, radio, color), x, y)
+            planta.tipo, planta.semilla % 5, madurez, radio, color), x, y)
 
     def dibujar_lazos(self, visibles):
         """Hilos de luz entre los que nadan en grupo: forman constelaciones."""
@@ -351,6 +361,7 @@ class Representador:
 
     def dibujar_textos(self, mundo, pausado=False):
         ancho, alto = self.pantalla.get_size()
+        razas = mundo.contar_razas()
         # Franjas oscuras para que se lea sobre el brillo
         for y in (0, alto - 32):
             self.pantalla.fill((95, 95, 95), (0, y, ancho, 32),
@@ -358,17 +369,17 @@ class Representador:
         x = 12
         for texto in (
                 f"Seres vivos: {mundo.seres_vivos()} / {ajustes.SERES_MAXIMOS}",
-                f"Criaturas: {len(mundo.organismos)}",
-                f"Depredadores: {len(mundo.depredadores)}",
-                f"Superdepredadores: {len(mundo.gigantes)}",
-                f"Luminarias: {len(mundo.luminarias)}", f"Plantas: {len(mundo.alimentos)}"):
+                f"Errantes: {razas['errante']}", f"Versátiles: {razas['versatil']}",
+                f"Devotas: {razas['devota']}", f"Colosos: {razas['coloso']}",
+                f"Centellas: {razas['centella']}", f"Superdepredadores: {len(mundo.gigantes)}",
+                f"Plantas: {len(mundo.alimentos)}"):
             self.escribir(texto, x, 9)
             x += self.fuente.size(texto)[0] + 20
         self.dibujar_reloj(mundo)
         self.escribir(
-            "Rueda: zoom    Arrastrar o flechas: moverse    0: ver todo    Clic: seguir    "
-            "B: superdepredador    P: panel    G: gráficas    S: sentidos    M: sonido    "
-            "F5: guardar    F9: abrir", 12, alto - 22)
+            "Rueda: zoom    Arrastrar: mover    0: ver todo    Clic: seguir    "
+            "B: ver gigante    H: guía    P: panel    G: gráficas    S: sentidos    "
+            "M: sonido    F5: guardar    F9: abrir", 12, alto - 22)
 
         eventos = mundo.eventos
         if eventos.tiempo_aviso > 0:
@@ -388,6 +399,7 @@ class Representador:
         if pausado:
             activas.add("pausa")
         self.panel.dibujar(self.pantalla, self.escribir, activas)
+        self.guia.dibujar(self.pantalla, self.formas, self.escribir, self.luz)
         self.dibujar_puntero()
 
     def dibujar_puntero(self):
@@ -405,9 +417,7 @@ class Representador:
         """Lo que siente y lo que heredo el ser vivo elegido."""
         self.pantalla.fill((48, 48, 52), (4, 36, 300, 176),
                            special_flags=pygame.BLEND_RGB_MULT)
-        nombre = {"criatura": "Criatura", "depredador": "Depredador",
-                  "superdepredador": "Superdepredador"}[ser.especie]
-        self.escribir(f"{nombre} de la generación {ser.generacion}", 12, 42, BLANCO)
+        self.escribir(f"{ser.tipo.nombre} de la generación {ser.generacion}", 12, 42, BLANCO)
         self.dibujar_barra("Vida", ser.vida / ajustes.VIDA_MAXIMA, ajustes.COLOR_PELIGRO, 62)
         self.dibujar_barra("Energía", ser.energia / ajustes.ENERGIA_MAXIMA,
                            ajustes.COLOR_PLANTA, 80)
@@ -426,7 +436,12 @@ class Representador:
             lazos = [texto for texto, tiene in (
                 ("enferma", ser.infeccion > 0), ("con nido", ser.nido),
                 ("con luminaria", ser.simbionte)) if tiene]
-            self.escribir(f"Forma: {ser.forma} de {ser.simetria}", 12, 154)
+            if ser.raza in PRESAS:
+                come = ", ".join(PLANTAS[tipo].nombre.lower() for tipo in ser.tipo.dieta)
+                self.escribir("Come: " + ("todas las plantas" if len(ser.tipo.dieta) ==
+                                          len(PLANTAS) else come), 12, 154)
+            else:
+                self.escribir(DEPREDADORES[ser.raza].descripcion, 12, 154)
             if lazos:
                 self.escribir(", ".join(lazos), 296, 42, ajustes.COLOR_LUMINARIA, derecha=True)
         self.escribir(f"Estado: {ser.estado}", 12, 172)

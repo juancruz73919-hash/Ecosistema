@@ -4,11 +4,8 @@ import random
 
 from pygame import Vector2
 
-from configuracion import ajustes
+from configuracion import ajustes, especies
 from sistemas import sentidos
-
-# Figuras que puede heredar una criatura; el dibujo esta en formas.py
-FORMAS = ("poligonos", "rosa", "constelacion", "espiral", "nudo", "anillos")
 
 _siguiente_id = itertools.count(1)
 
@@ -41,40 +38,32 @@ class Organismo:
     en todos los cuadros. Asi pueden vivir cientos a la vez."""
 
     especie = "criatura"
-    formas = FORMAS
-    gasto = 1
+    razas = tuple(especies.PRESAS)
     agilidad = 1                # que tan cerrado gira
-    segundos_entre_divisiones = ajustes.SEGUNDOS_ENTRE_DIVISIONES
 
-    # Rasgos que se heredan, con su valor tipico
-    rasgos = {
-        "velocidad": ajustes.VELOCIDAD_CRIATURA,
-        "radio_adulto": ajustes.RADIO_CRIATURA,
-        "rango_olfato": ajustes.RANGO_OLFATO,
-        "rango_visual": ajustes.RANGO_VISUAL,
-    }
-
-    def __init__(self, posicion, madre=None):
+    def __init__(self, posicion, madre=None, raza=None):
         self.id = next(_siguiente_id)
         self.madre = madre.id if madre else None
+        self.raza = madre.raza if madre else raza or random.choice(self.razas)
+        tipo = self.tipo
         self.posicion = Vector2(posicion)
         self.direccion = random.uniform(-math.pi, math.pi)
 
         # Los primeros nacen al azar; las hijas se parecen a su madre
         margen = ajustes.MUTACION if madre else ajustes.VARIACION_INDIVIDUAL
-        for rasgo, tipico in self.rasgos.items():
+        for rasgo, tipico in tipo.rasgos.items():
             valor = _variar(getattr(madre, rasgo) if madre else tipico, margen)
             setattr(self, rasgo, max(tipico * 0.6, min(tipico * 1.7, valor)))
 
         if madre:
             tono = madre.tono + random.uniform(-1, 1) * ajustes.MUTACION_TONO
-            self.tono = max(ajustes.TONO_MINIMO, min(ajustes.TONO_MAXIMO, tono))
+            self.tono = max(tipo.tonos[0], min(tipo.tonos[1], tono))
             self.forma = madre.forma
             self.simetria = madre.simetria
             if random.random() < ajustes.MUTACION_DE_FORMA:
                 self.simetria = max(3, min(8, self.simetria + random.choice((-1, 1))))
                 if random.random() < 0.3:
-                    self.forma = random.choice(self.formas)
+                    self.forma = random.choice(tipo.formas)
             self.energia = madre.energia
             self.tamano = madre.tamano
             self.generacion = madre.generacion + 1
@@ -82,14 +71,16 @@ class Organismo:
             self.resistencia_calor = self._heredar(madre.resistencia_calor)
             self.nido = madre.nido
         else:
-            self.tono = random.choice(ajustes.TONOS_DE_FAMILIA)
-            self.forma = random.choice(self.formas)
+            # Cada raza empieza con dos familias de colores vecinos
+            minimo, maximo = tipo.tonos
+            self.tono = minimo + (maximo - minimo) * random.choice((0.25, 0.75))
+            self.forma = random.choice(tipo.formas)
             self.simetria = random.randint(3, 8)
             self.energia = random.uniform(50, 90)
             self.tamano = 1
             self.generacion = 1
-            self.resistencia_toxica = random.uniform(0, 0.4)
-            self.resistencia_calor = random.uniform(0, 0.4)
+            self.resistencia_toxica = tipo.aguante + random.uniform(0, 0.35)
+            self.resistencia_calor = tipo.aguante + random.uniform(0, 0.35)
             self.nido = None
 
         self.simbionte = None       # la luminaria que la acompana
@@ -125,13 +116,22 @@ class Organismo:
 
         self.absorcion = None
         self.division = None        # avance de 0 a 1 mientras se divide
-        self.espera_division = _variar(self.segundos_entre_divisiones, 0.3)
+        self.espera_division = _variar(tipo.espera_division, 0.3)
 
         self.nado = random.uniform(0, math.tau)
         self.animacion = random.random()
         self.pulso = 0              # destello al comer o dividirse
         self.fase = random.uniform(0, math.tau)
         self.semilla = random.randrange(1_000_000)
+
+    @property
+    def tipo(self):
+        """Los datos de su raza."""
+        return especies.RAZAS[self.raza]
+
+    def herir(self, danio):
+        """Las razas resistentes pierden menos vida con el mismo golpe."""
+        self.vida -= danio / self.tipo.resistencia
 
     @staticmethod
     def _heredar(resistencia):
@@ -147,7 +147,7 @@ class Organismo:
 
     def proporcion(self, rasgo):
         """1 si el rasgo es el tipico de la especie, 2 si es el doble."""
-        return getattr(self, rasgo) / self.rasgos[rasgo]
+        return getattr(self, rasgo) / especies.RASGOS[self.raza][rasgo]
 
     def esta_vivo(self):
         return self.vida > 0
@@ -202,7 +202,7 @@ class Organismo:
             if zona.tipo == "desierto":
                 self.gasto_zona += ajustes.CALOR_DEL_DESIERTO * (1 - self.resistencia_calor)
             elif zona.tipo == "toxica":
-                self.vida -= ajustes.DANIO_TOXICO * (1 - self.resistencia_toxica) ** 2 * dt
+                self.herir(ajustes.DANIO_TOXICO * (1 - self.resistencia_toxica) ** 2 * dt)
         return zona
 
     def salir_de_lo_toxico(self, zona):
@@ -222,7 +222,7 @@ class Organismo:
         if self.infeccion <= 0:
             return
         self.infeccion -= dt
-        self.vida -= ajustes.DANIO_DE_PLAGA * dt
+        self.herir(ajustes.DANIO_DE_PLAGA * dt)
         if self.infeccion <= 0:
             self.inmunidad = 60         # quien sobrevive queda protegida
         for otra in self.olidos:
@@ -321,12 +321,13 @@ class Organismo:
         if self.hambre <= ajustes.HAMBRE_PARA_BUSCAR:
             return False
         self.impulso = 1 + ajustes.PRISA_POR_HAMBRE * self.hambre
-        planta = sentidos.mas_cercano(self, self.vistos, "planta")
+        dieta = self.tipo.dieta
+        planta = sentidos.mas_cercano(self, self.vistos, "planta", dieta)
         if planta:
             self.estado = "viendo comida"
             self.objetivo = planta
             return True
-        planta = sentidos.mas_cercano(self, self.olidos, "planta")
+        planta = sentidos.mas_cercano(self, self.olidos, "planta", dieta)
         if planta:
             # El olor da una idea aproximada, mas confusa cuanto mas lejos
             self.estado = "oliendo comida"
@@ -363,7 +364,7 @@ class Organismo:
                 math.cos(self.rumbo) + hacia.x / distancia * 0.9)
 
     def es_familia(self, otro):
-        return (otro.especie == self.especie
+        return (otro.especie == self.especie and otro.raza == self.raza
                 and abs(otro.tono - self.tono) < ajustes.PARENTESCO)
 
     def nadar_en_grupo(self):
@@ -470,7 +471,7 @@ class Organismo:
     # --- Alimentarse ---
 
     def atrapar(self, planta, mundo):
-        self.empezar_a_absorber(planta, planta.valor_energetico, mundo)
+        self.empezar_a_absorber(planta, planta.valor_energetico * self.tipo.provecho, mundo)
 
     def empezar_a_absorber(self, alimento, energia, mundo):
         alimento.disponible = False
@@ -487,6 +488,11 @@ class Organismo:
         absorcion.desplazamiento *= math.exp(-1.8 * dt)
         self.energia = min(ajustes.ENERGIA_MAXIMA, self.energia + absorcion.energia * paso)
         if absorcion.avance >= 1:
+            if absorcion.alimento.especie == "planta" and self.tipo.curacion:
+                # Cuanto mas madura la planta, mas la recupera
+                madurez = absorcion.alimento.valor_energetico / absorcion.alimento.valor_maximo
+                self.vida = min(ajustes.VIDA_MAXIMA, self.vida + self.tipo.curacion * madurez)
+                self.pulso = max(self.pulso, self.tipo.curacion / 70)
             self.absorcion = None
 
     # --- Reproducirse ---
@@ -516,7 +522,7 @@ class Organismo:
         lado = Vector2(self.radio * 0.9, 0).rotate_rad(self.direccion + math.pi / 2)
         self.division = None
         mundo.dividiendose -= 1
-        self.espera_division = _variar(self.segundos_entre_divisiones, 0.3)
+        self.espera_division = _variar(self.tipo.espera_division, 0.3)
         self.energia /= 2
         self.tamano = 0.7
         self.longevidad = _variar(ajustes.LONGEVIDAD, 0.25)
@@ -536,12 +542,12 @@ class Organismo:
         cuerpo = 0.6 * self.proporcion("radio_adulto") + 0.2 * (
             self.proporcion("rango_olfato") + self.proporcion("rango_visual"))
         nadar = self.esfuerzo * self.proporcion("velocidad") ** 2
-        gasto = self.gasto * self.gasto_zona * (
+        gasto = self.tipo.gasto * self.gasto_zona * (
             ajustes.GASTO_REPOSO * cuerpo + ajustes.GASTO_MOVIMIENTO * nadar)
         self.energia = max(0, self.energia - gasto * dt)
 
         if self.energia <= 0:
-            self.vida -= ajustes.DANIO_POR_HAMBRE * dt
+            self.herir(ajustes.DANIO_POR_HAMBRE * dt)
         elif self.longevidad <= 0:
             self.vida -= 12 * dt        # de viejo se apaga poco a poco
         elif self.energia > ajustes.ENERGIA_PARA_CURARSE:

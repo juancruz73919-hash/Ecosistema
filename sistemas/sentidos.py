@@ -37,11 +37,13 @@ def percibir(organismo, cuadriculas, alcance_visual=1):
     return olidos, vistos
 
 
-def mas_cercano(organismo, objetos, especie):
+def mas_cercano(organismo, objetos, especie, dieta=None):
+    """El mas cercano de esa especie. Con `dieta`, solo plantas de esos tipos."""
     x, y = organismo.posicion
     mejor, menor = None, math.inf
     for objeto in objetos:
-        if objeto.especie == especie and objeto.disponible:
+        if (objeto.especie == especie and objeto.disponible
+                and (dieta is None or objeto.tipo in dieta)):
             distancia = (objeto.posicion.x - x) ** 2 + (objeto.posicion.y - y) ** 2
             if distancia < menor:
                 mejor, menor = objeto, distancia

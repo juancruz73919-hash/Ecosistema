@@ -32,6 +32,7 @@ class Sonido:
             "rugido": [self._tono((41, 55, 82.5), 2.6, 1, caida=0.5)],
             "trueno": [self._estruendo(1.6, 0.7)],
             "impacto": [self._estruendo(2.6, 1)],
+            "coraza": [self._tono((523.3, 740, 1108.7), 0.9, 0.5)],
             "alerta": [self._tono((1046.5, 1318.5), 0.3, 0.22)],
         }
 

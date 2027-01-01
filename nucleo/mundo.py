@@ -1,10 +1,10 @@
 import math
 import random
-from collections import namedtuple
+from collections import Counter, namedtuple
 
 from pygame import Vector2
 
-from configuracion import ajustes
+from configuracion import ajustes, especies
 from entidades.alimento import Alimento
 from entidades.depredador import Depredador
 from entidades.luminaria import Luminaria
@@ -78,6 +78,7 @@ class Mundo:
         self.mapa_gigantes = Cuadricula()
         self.mapa_plantas = Cuadricula()
 
+        self.plantas_por_tipo = Counter()
         self.nacimientos = 0
         self.fallecidos = 0
         self.cazadas = 0
@@ -90,10 +91,12 @@ class Mundo:
         self.espera_olvido = 15
 
     def poblar(self):
-        for _ in range(ajustes.CANTIDAD_CRIATURAS):
-            self.agregar(Organismo(self.posicion_al_azar()))
-        for _ in range(ajustes.CANTIDAD_DEPREDADORES):
-            self.agregar(Depredador(self.posicion_al_azar()))
+        # Las razas empiezan parejas
+        for especie, cuantos in ((Organismo, ajustes.CANTIDAD_CRIATURAS),
+                                 (Depredador, ajustes.CANTIDAD_DEPREDADORES)):
+            for i in range(cuantos):
+                raza = especie.razas[i % len(especie.razas)]
+                self.agregar(especie(self.posicion_al_azar(), raza=raza))
         for _ in range(ajustes.CANTIDAD_LUMINARIAS):
             self.luminarias.append(Luminaria(self.posicion_al_azar()))
         for _ in range(ajustes.PLANTAS_INICIALES):
@@ -143,11 +146,19 @@ class Mundo:
         """Depende de la hora y de la estacion."""
         return (0.4 + 0.9 * self.ambiente.luz) * self.ambiente.abundancia()
 
-    def brotar_planta(self, posicion):
-        if len(self.alimentos) < ajustes.PLANTAS_MAXIMAS:
+    def brotar_planta(self, posicion, tipo=None):
+        """Si no se pide un tipo, brota uno propio de esa zona. Cada tipo tiene
+        un cupo, para que los que nadie come no ocupen todo."""
+        if tipo is None:
+            zona = self.zonas.en(posicion.x, posicion.y)
+            opciones = especies.BROTES[zona.tipo if zona else ""]
+            tipo = random.choices(tuple(opciones), tuple(opciones.values()))[0]
+        cupo = especies.PLANTAS[tipo].cupo * ajustes.PLANTAS_MAXIMAS
+        if len(self.alimentos) < ajustes.PLANTAS_MAXIMAS and self.plantas_por_tipo[tipo] < cupo:
+            self.plantas_por_tipo[tipo] += 1
             posicion.x = max(15, min(self.ancho - 15, posicion.x))
             posicion.y = max(15, min(self.alto - 15, posicion.y))
-            planta = Alimento(posicion, ajustes.ENERGIA_PLANTA)
+            planta = Alimento(posicion, tipo)
             self.alimentos.append(planta)
             self.mapa_plantas.agregar(planta)
 
@@ -164,6 +175,7 @@ class Mundo:
         if turno == 0:
             self.alimentos = [planta for planta in self.alimentos if planta.disponible]
             self.mapa_plantas.rehacer(self.alimentos)
+            self.plantas_por_tipo = Counter(planta.tipo for planta in self.alimentos)
         for planta in self.alimentos[turno::self.TURNOS_DE_PLANTAS]:
             planta.actualizar(dt * self.TURNOS_DE_PLANTAS, self)
 
@@ -197,6 +209,9 @@ class Mundo:
     def seres_vivos(self):
         return (len(self.organismos) + len(self.depredadores)
                 + len(self.gigantes) + len(self.luminarias))
+
+    def contar_razas(self):
+        return Counter(ser.raza for ser in self.organismos + self.depredadores)
 
     def hay_lugar(self):
         # Cuenta tambien las divisiones que ya empezaron
@@ -268,15 +283,16 @@ class Mundo:
         self.luminarias = [o for o in self.luminarias if o.disponible]
 
     def recibir_migrantes(self, dt):
-        """Si una especie casi desaparece, llegan nuevos desde un borde."""
+        """Si una raza casi desaparece, llegan nuevos desde un borde."""
         self.esperar_gigante(dt)
-        faltan_criaturas = len(self.organismos) < ajustes.MINIMO_DE_CRIATURAS
-        faltan_depredadores = (
-            ajustes.CANTIDAD_DEPREDADORES > 0 and len(self.depredadores) < 6
-            and len(self.organismos) > ajustes.MINIMO_DE_CRIATURAS * 2
-        )
+        razas = self.contar_razas()
+        grupos = [(Organismo, raza, ajustes.TAMANO_DE_MIGRACION) for raza in Organismo.razas
+                  if ajustes.CANTIDAD_CRIATURAS and razas[raza] < ajustes.MINIMO_POR_RAZA]
+        if len(self.organismos) > 60:
+            grupos += [(Depredador, raza, 3) for raza in Depredador.razas
+                       if ajustes.CANTIDAD_DEPREDADORES and razas[raza] < 2]
         faltan_luminarias = ajustes.CANTIDAD_LUMINARIAS > 0 and len(self.luminarias) < 5
-        if not (faltan_criaturas or faltan_depredadores or faltan_luminarias):
+        if not grupos and not faltan_luminarias:
             self.espera_migracion = ajustes.SEGUNDOS_PARA_MIGRAR
             return
 
@@ -284,16 +300,18 @@ class Mundo:
         if self.espera_migracion > 0:
             return
         self.espera_migracion = ajustes.SEGUNDOS_PARA_MIGRAR
-        borde = self.punto_del_borde()
-        for falta, especie, cuantos in (
-                (faltan_criaturas, Organismo, ajustes.TAMANO_DE_MIGRACION),
-                (faltan_depredadores, Depredador, 5), (faltan_luminarias, Luminaria, 15)):
-            for _ in range(cuantos if falta else 0):
-                nuevo = especie(borde + Vector2(random.uniform(-20, 20), random.uniform(-90, 90)))
-                if especie is Luminaria:
-                    self.luminarias.append(nuevo)
-                else:
-                    self.agregar(nuevo)
+        for especie, raza, cuantos in grupos:
+            borde = self.punto_del_borde()
+            for _ in range(cuantos):
+                self.agregar(especie(borde + self.dispersion(), raza=raza))
+        if faltan_luminarias:
+            borde = self.punto_del_borde()
+            for _ in range(15):
+                self.luminarias.append(Luminaria(borde + self.dispersion()))
+
+    @staticmethod
+    def dispersion():
+        return Vector2(random.uniform(-20, 20), random.uniform(-90, 90))
 
     def punto_del_borde(self):
         return Vector2(random.choice((45, self.ancho - 45)),

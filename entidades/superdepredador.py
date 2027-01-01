@@ -16,19 +16,11 @@ class Superdepredador(Organismo):
     las criaturas se refugian a su lado. Si come bastante, pone un huevo."""
 
     especie = "superdepredador"
-    formas = ("leviatan",)
-    gasto = ajustes.GASTO_GIGANTE
+    razas = ("leviatan",)
     agilidad = 0.5
 
-    rasgos = {
-        "velocidad": ajustes.VELOCIDAD_GIGANTE,
-        "radio_adulto": ajustes.RADIO_GIGANTE,
-        "rango_olfato": ajustes.OLFATO_GIGANTE,
-        "rango_visual": ajustes.VISTA_GIGANTE,
-    }
-
-    def __init__(self, posicion, madre=None):
-        super().__init__(posicion, madre)
+    def __init__(self, posicion, madre=None, raza=None):
+        super().__init__(posicion, madre, raza)
         self.angulo_visual = math.radians(150)
         self.longevidad = ajustes.LONGEVIDAD_GIGANTE * random.uniform(0.85, 1.15)
         self.aliento = 1
@@ -38,15 +30,18 @@ class Superdepredador(Organismo):
         self.espera_rugido = 6
         self.rugido = 0             # onda que se expande, de 1 a 0
         self.ondas = []             # energia que baja por el cuerpo
+        self.espera_mordisco = 0    # tras golpear a un coloso
         self.boca = 0               # cuanto abre las mandibulas
         self.cuerpo = [Vector2(self.posicion) for _ in range(ajustes.SEGMENTOS_GIGANTE)]
 
     def grosor(self, i):
         """Radio de cada segmento: ancho tras la cabeza y fino en la cola."""
         f = i / len(self.cuerpo)
-        return self.radio * (0.78 * (1 - f) ** 0.8 + 0.08 + 0.12 * math.sin(f * math.pi))
+        hombros = 0.34 * math.exp(-((f - 0.2) / 0.12) ** 2)
+        return self.radio * (0.62 * (1 - f) ** 0.9 + 0.05 + hombros)
 
     def actualizar(self, dt, mundo):
+        self.espera_mordisco = max(0, self.espera_mordisco - dt)
         super().actualizar(dt, mundo)
         self.arrastrar_cuerpo()
         self.rugido = max(0, self.rugido - dt / 1.8)
@@ -111,7 +106,7 @@ class Superdepredador(Organismo):
 
     def buscar_comida(self):
         self.presa_lejana = None
-        if self.cansado or self.hambre < 0.3:
+        if self.cansado or self.hambre < 0.3 or self.espera_mordisco > 0:
             return False
         presa = sentidos.mas_cercano(self, self.vistos + self.olidos, "depredador")
         if not presa:
@@ -148,6 +143,19 @@ class Superdepredador(Organismo):
     # --- Comer y reproducirse ---
 
     def atrapar(self, presa, mundo):
+        """A un coloso sano no puede tragarselo de una vez: primero le rompe la
+        coraza y lo lanza lejos, y el coloso puede escapar."""
+        if presa.raza == "coloso" and presa.vida > ajustes.MORDISCO_GIGANTE:
+            presa.vida -= ajustes.MORDISCO_GIGANTE
+            presa.miedo = 1
+            presa.amenaza = Vector2(self.posicion)
+            lejos = Vector2(130, 0).rotate_rad(self.direccion + random.uniform(-0.6, 0.6))
+            presa.posicion.x = max(30, min(mundo.ancho - 30, presa.posicion.x + lejos.x))
+            presa.posicion.y = max(30, min(mundo.alto - 30, presa.posicion.y + lejos.y))
+            self.espera_mordisco = 1.5
+            self.pulso = 0.6
+            mundo.avisar("coraza", presa)
+            return
         self.comidas += 1
         self.tragados += 1
         self.ondas.append(0)

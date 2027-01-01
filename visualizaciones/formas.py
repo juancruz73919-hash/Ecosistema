@@ -9,6 +9,7 @@ import math
 import pygame
 
 from configuracion import ajustes
+from configuracion.especies import RAZAS
 from visualizaciones.luz import SUMAR, atenuar, color_de_tono
 
 CUADROS = 20            # imagenes por animacion
@@ -170,18 +171,116 @@ def vortice(t, n, f):
     t.punto((C, C), 8 + 3 * math.sin(f * VUELTA) ** 2)
 
 
+def fortaleza(t, n, f):
+    """El coloso: placas gruesas que giran despacio alrededor de un nucleo."""
+    for i in range(n):
+        a = (i + f) * VUELTA / n
+        medio = VUELTA / n * 0.42
+        placa = [_polar(a - medio, 0.98), _polar(a, 1.06), _polar(a + medio, 0.98),
+                 _polar(a + medio * 0.8, 0.74), _polar(a - medio * 0.8, 0.74)]
+        t.relleno(placa, 0.4)
+        t.linea(placa, 6, 1, True)
+        t.punto(_polar(a, 0.9), 6)
+    for tamano, sentido in ((0.6, -1), (0.34, 1)):
+        giro = sentido * f * VUELTA / n
+        puntos = [_polar(giro + i * VUELTA / n, tamano) for i in range(n)]
+        t.relleno(puntos, 0.25)
+        t.linea(puntos, 6, 1, True)
+    t.punto((C, C), 12)
+
+
+def rayo(t, n, f):
+    """La centella: filos quebrados, finos como relampagos."""
+    puntas = max(3, n // 2 + 1)
+    for i in range(puntas):
+        a = (i + f) * VUELTA / puntas
+        quiebre = [_polar(a, 0.14), _polar(a + 0.42, 0.42), _polar(a + 0.1, 0.55),
+                   _polar(a + 0.5, 1.05)]
+        t.linea(quiebre, 6, 1)
+        t.linea([_polar(a + 0.12, 0.2), _polar(a + 0.6, 0.45), _polar(a + 0.5, 1.05)], 3, 0.7)
+    t.linea([_polar(i / 3 * VUELTA - f * VUELTA / 3, 0.26) for i in range(3)], 5, 1, True)
+    t.punto((C, C), 8)
+
+
 FIGURAS = {
     "poligonos": poligonos, "rosa": rosa, "constelacion": constelacion,
     "espiral": espiral, "nudo": nudo, "anillos": anillos,
-    "estrella": estrella, "vortice": vortice,
+    "estrella": estrella, "vortice": vortice, "fortaleza": fortaleza, "rayo": rayo,
 }
 
 
-def planta(t, variante, madurez):
-    """Racimo de puntos en espiral, como una flor vista desde arriba."""
+# --- Plantas ---
+# `variante` cambia un poco cada ejemplar y `madurez` va de 0 a 1
+
+def racimo(t, variante, madurez):
+    """Puntos en espiral, como una flor vista desde arriba."""
     for i in range(5 + int(16 * madurez)):
         d = math.sqrt(i / (5 + 16 * madurez))
         t.punto(_polar(variante * 1.3 + i * 2.39996, d), 9 - 3 * d, 0.35)
+
+
+def helecho(t, variante, madurez):
+    """Frondas que se ramifican, cada vez mas finas."""
+    frondas = 5 + variante % 2
+    for i in range(frondas):
+        a = variante + i * VUELTA / frondas
+        tallo = [_polar(a + 0.5 * (k / 8) ** 2, k / 8) for k in range(9)]
+        t.linea(tallo, 4, 0.8)
+        for k in range(2, 3 + int(6 * madurez)):
+            x, y = tallo[min(8, k)]
+            largo = R * 0.34 * (1.15 - k / 9)
+            for lado in (1, -1):
+                b = a + 0.6 * (k / 8) + lado * 0.95
+                t.linea(((x, y), (x + math.cos(b) * largo, y + math.sin(b) * largo)), 3, 0.65)
+
+
+def loto(t, variante, madurez):
+    """Dos coronas de petalos que se abren al madurar."""
+    for corona, (tamano, petalos) in enumerate(((1, 6), (0.58, 6))):
+        tamano *= 0.6 + 0.4 * madurez
+        for i in range(petalos):
+            a = variante * 0.4 + (i + corona * 0.5) * VUELTA / petalos
+            ancho = 0.3 * (0.5 + 0.5 * madurez)
+            petalo = [_polar(a, 0.2), _polar(a - ancho, tamano * 0.6), _polar(a, tamano),
+                      _polar(a + ancho, tamano * 0.6)]
+            t.relleno(petalo, 0.1)
+            t.linea(petalo, 3, 0.75, True)
+    t.punto((C, C), 9)
+
+
+def cactus(t, variante, madurez):
+    """Estrella con costillas y espinas."""
+    lados = 6 + variante % 3
+    for capa in range(1, 2 + int(3 * madurez)):
+        d = 0.24 * capa
+        puntos = []
+        for i in range(lados * 2):
+            puntos.append(_polar(variante + i * math.pi / lados, d if i % 2 == 0 else d * 0.68))
+        t.linea(puntos, 5, 1, True)
+    for i in range(lados):
+        a = variante + i * VUELTA / lados
+        borde = 0.24 * (1 + int(3 * madurez))
+        for abre in (-0.16, 0, 0.16):
+            t.linea((_polar(a, borde * 0.92), _polar(a + abre, borde + 0.24)), 3, 0.75)
+        t.punto(_polar(a, borde), 6)
+
+
+def espora(t, variante, madurez):
+    """Una capsula redonda rodeada de esporas con tallo."""
+    t.linea([_polar(i / 28 * VUELTA, 0.4) for i in range(28)], 6, 1, True)
+    cantidad = 5 + int(6 * madurez)
+    for i in range(cantidad):
+        a = variante + i * VUELTA / cantidad
+        lejos = 0.72 + 0.25 * ((i * 7 + variante) % 3) / 2
+        t.linea((_polar(a, 0.42), _polar(a, lejos)), 3, 0.6)
+        t.punto(_polar(a, lejos), 9)
+    for i in range(3):
+        t.punto(_polar(variante * 2 + i * VUELTA / 3, 0.18), 8)
+
+
+FIGURAS_DE_PLANTAS = {
+    "racimo": racimo, "helecho": helecho, "loto": loto, "cactus": cactus, "espora": espora,
+}
 
 
 class Formas:
@@ -197,8 +296,8 @@ class Formas:
         clave = forma, n, cuadro
         if clave not in self.maestras:
             trazo = Trazo()
-            if forma == "planta":
-                planta(trazo, n, cuadro / 5)
+            if forma in FIGURAS_DE_PLANTAS:
+                FIGURAS_DE_PLANTAS[forma](trazo, n, cuadro / 5)
             else:
                 FIGURAS[forma](trazo, n, cuadro / CUADROS)
             tinta = pygame.transform.smoothscale(trazo.tinta, (LADO, LADO))
@@ -244,6 +343,15 @@ class Formas:
 
 
 PALETA = {}
+COLORES_DE_DEPREDADOR = {"coloso": ajustes.COLOR_DEPREDADOR, "centella": ajustes.COLOR_CENTELLA}
+
+
+def color_de_raza(raza, familia=0):
+    """El color tipico de una raza; las presas tienen dos familias."""
+    if raza in COLORES_DE_DEPREDADOR:
+        return COLORES_DE_DEPREDADOR[raza]
+    minimo, maximo = RAZAS[raza].tonos
+    return color_de_tono(minimo + (maximo - minimo) * (0.75 if familia else 0.25))
 
 
 def color_de(organismo):
@@ -261,13 +369,15 @@ def color_de(organismo):
     if organismo.infeccion > 0:
         clave = -2, 0, nivel        # la plaga le roba su color
     elif organismo.especie == "depredador":
-        clave = -1, 0, nivel
+        clave = organismo.raza, 0, nivel
     else:
         clave = round(organismo.tono * 48), round(organismo.miedo * 2), nivel
     color = PALETA.get(clave)
     if color is None:
         tono, miedo, _ = clave
-        base = (ajustes.COLOR_PLAGA if tono == -2 else ajustes.COLOR_DEPREDADOR if tono == -1
-                else color_de_tono(tono / 48, 1 - 0.2 * miedo))
+        if tono == -2:
+            base = ajustes.COLOR_PLAGA
+        else:
+            base = COLORES_DE_DEPREDADOR.get(tono) or color_de_tono(tono / 48, 1 - 0.2 * miedo)
         color = PALETA[clave] = atenuar(base, nivel / 4)
     return color

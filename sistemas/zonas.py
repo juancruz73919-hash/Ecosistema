@@ -66,6 +66,6 @@ class Zonas:
         for _ in range(4):
             lugar = Vector2(random.uniform(30, self.ancho - 30), random.uniform(30, self.alto - 30))
             zona = self.en(*lugar)
-            if not zona or zona.tipo != "desierto" or random.random() < 0.12:
+            if not zona or zona.tipo != "desierto" or random.random() < 0.3:
                 break
         return lugar

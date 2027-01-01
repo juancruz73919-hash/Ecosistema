@@ -113,7 +113,7 @@ class Eventos:
             for organismo in mapa.cerca(posicion.x, posicion.y, radio):
                 cerca = 1 - organismo.posicion.distance_to(posicion) / radio
                 if cerca > 0 and organismo.disponible:
-                    organismo.vida -= danio * (0.4 + cerca)
+                    organismo.herir(danio * (0.4 + cerca))
                     organismo.miedo = 1
                     organismo.amenaza = Vector2(posicion)
 
