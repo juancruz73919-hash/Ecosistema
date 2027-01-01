@@ -56,6 +56,13 @@ dividen.
 - **Evolución**: las hijas heredan el color, la figura, su simetría, el tamaño, la
   velocidad y los sentidos, con mutaciones. Ser grande, veloz o de sentidos agudos
   gasta más energía.
+- **Luz**: cada ser ilumina y tiñe lo que tiene cerca. Las plantas brillan menos que las
+  presas, y estas menos que los cazadores. El brillo palpita con el miedo, se apaga con
+  el hambre y destella al comer o dividirse.
+- **Linajes evolucionados**: desde la cuarta generación sus colores se vuelven tornasol.
+- **Estelas**: la errante deja una cinta; la versátil, polvo de estrellas; la devota,
+  anillos; el coloso, dos surcos, y la centella, un relámpago.
+- **De cerca**: al acercar la cámara aparecen filamentos, runas y chispas.
 - **Grupos**: las de color parecido nadan juntas, unidas por hilos de luz.
 - **Nidos y territorios**: cada familia puede fundar un nido y echa a las criaturas
   de otras familias que entran en su terreno.
@@ -99,5 +106,6 @@ reemplaza la anterior.
 
 Las plantas y las razas se ajustan en `configuracion/especies.py`. Los demás valores
 están en `configuracion/ajustes.py`: el tamaño del mundo, el tope
-de seres vivos (`SERES_MAXIMOS`), la comida, los colores y demás. Si va lento, baja
+de seres vivos (`SERES_MAXIMOS`), la comida, los colores y demás. Ahí también se ajusta la luz
+(`BRILLO_PLANTAS`, `LUZ_PROPIA`, `FUERZA_RESPLANDOR`). Si va lento, baja
 `SERES_MAXIMOS` y `PLANTAS_POR_SEGUNDO`.

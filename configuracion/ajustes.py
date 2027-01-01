@@ -156,4 +156,12 @@ COLOR_PELIGRO = (255, 50, 90)
 
 # --- Brillo ---
 SEGUNDOS_DE_ESTELA = 2.6  # cuanto tarda en apagarse la luz que dejan
-FUERZA_RESPLANDOR = 0.6  # 0 lo quita, 1 es el maximo
+# Jerarquia de la luz: cuanto brilla cada quien, de 0 a 1
+BRILLO_PLANTAS = 0.55
+BRILLO_PRESAS = 1
+BRILLO_DEPREDADORES = 1
+LUZ_PROPIA = 1             # cuanto ilumina cada ser lo que tiene alrededor
+ALCANCE_DE_LUZ = 110       # hasta donde llega esa luz
+PENUMBRA = 0.75            # claridad de plantas y fondo lejos de toda luz
+ZOOM_DE_DETALLES = 1.4     # desde aqui se ven filamentos, runas y chispas
+FUERZA_RESPLANDOR = 0.85  # 0 lo quita, 1 es el maximo

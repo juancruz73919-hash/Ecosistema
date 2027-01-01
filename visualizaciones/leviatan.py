@@ -34,6 +34,11 @@ def _iris(f):
     return mezclar(MAGENTA, VIOLETA, f * 2 - 1)
 
 
+def color_de_tramo(f):
+    """La luz que arroja cada parte del cuerpo sobre lo que la rodea."""
+    return _entero(_iris(f))
+
+
 def _poligono(centro, lados, radio, giro):
     return [_en(centro, giro + i * VUELTA / lados, radio) for i in range(lados)]
 

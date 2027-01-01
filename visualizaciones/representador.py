@@ -5,20 +5,22 @@ import pygame
 
 from configuracion import ajustes
 from configuracion.especies import DEPREDADORES, PLANTAS, PRESAS
-from visualizaciones import leviatan
+from visualizaciones import detalles, leviatan
 from visualizaciones.camara import Camara
-from visualizaciones.efectos import Estelas, Particulas, Polvo
+from visualizaciones.efectos import Estelas, Fragmentos, Particulas, Polvo
 from visualizaciones.entorno import NOMBRES, Entorno
-from visualizaciones.formas import CUADROS, Formas, color_de, color_de_raza
+from visualizaciones.formas import CUADROS, Formas, color_de, color_de_raza, color_vivo, evolucion_de
 from visualizaciones.graficas import Graficas
 from visualizaciones.guia import Guia
 from visualizaciones.interfaz import PODERES, Panel
-from visualizaciones.luz import SUMAR, Luz, atenuar, color_de_tono, mezclar
+from visualizaciones.luz import ACLARAR, SUMAR, Luz, atenuar, mezclar
 
 BLANCO = (255, 255, 255)
 
 
 class Representador:
+    SEGUNDOS_NACIENDO = 1.4
+
     def __init__(self, pantalla):
         self.pantalla = pantalla
         self.fuente = pygame.font.Font(None, 20)
@@ -42,6 +44,7 @@ class Representador:
         self.siguiendo = False
         self.estelas = Estelas(self.pantalla.get_size())
         self.particulas = Particulas()
+        self.fragmentos = Fragmentos()
         self.polvo = Polvo()
 
     def cambiar_pantalla(self, pantalla):
@@ -66,6 +69,8 @@ class Representador:
 
         visibles = self.los_visibles(mundo.organismos + mundo.depredadores)
         luminarias = self.los_visibles(mundo.luminarias)
+        for ser in visibles + luminarias:
+            ser.color = color_de(ser)       # una sola vez por cuadro
         self.estelas.acomodar(camara)
         if dt > 0:
             self.animar(mundo, visibles, luminarias, dt)
@@ -75,7 +80,8 @@ class Representador:
         # Cada estacion tine apenas el agua
         self.color_plantas = ambiente.color_de_plantas()
         self.colores_de_planta = {      # cada tipo conserva su color
-            tipo: tuple(int(c) for c in mezclar(planta.color, self.color_plantas, 0.25))
+            tipo: tuple(int(c) for c in atenuar(
+                mezclar(planta.color, self.color_plantas, 0.25), ajustes.BRILLO_PLANTAS))
             for tipo, planta in PLANTAS.items()}
         fondo = mezclar(fondo, self.color_plantas, 0.01 + 0.01 * ambiente.luz)
         self.pantalla.fill([int(canal) for canal in fondo])
@@ -84,7 +90,12 @@ class Representador:
         self.entorno.dibujar_nidos(mundo, self.pantalla, self.luz, camara)
         self.dibujar_lazos(visibles)
         self.dibujar_plantas(mundo)
+        if self.luz.necesita_mapa():
+            self.luz.calcular_mapa(
+                self.fuentes_de_luz(mundo, visibles, luminarias), ajustes.PENUMBRA)
+        self.luz.iluminar()
         self.entorno.dibujar_huevos(mundo, self.pantalla, self.luz, camara)
+        self.deformables = 70       # tope por cuadro, para cuidar la velocidad
         for organismo in visibles:
             self.dibujar_organismo(organismo)
         for luminaria in luminarias:
@@ -98,6 +109,7 @@ class Representador:
                         gigante, *camara.a_pantalla(*gigante.posicion), camara.zoom)
         self.entorno.dibujar_remolinos(mundo, self.pantalla, self.luz, camara)
         self.entorno.dibujar_eventos(mundo, self.pantalla, self.luz, camara)
+        self.fragmentos.dibujar(self.pantalla, self.luz, camara)
         self.particulas.dibujar(self.luz, camara)
 
         # De noche el neon resalta mas
@@ -107,6 +119,32 @@ class Representador:
         self.dibujar_sentidos(mundo, visibles)
         self.dibujar_nombres(mundo)
         self.dibujar_textos(mundo, pausado)
+
+    def fuentes_de_luz(self, mundo, visibles, luminarias):
+        """Quien ilumina, de que color y hasta donde. Los cazadores alumbran
+        mas lejos que las presas, y el superdepredador mas que nadie."""
+        ox, oy = self.camara.origen()
+        z = self.camara.zoom
+        alcance = ajustes.ALCANCE_DE_LUZ * z
+        fuentes = []
+        if len(visibles) > 450:
+            # De lejos basta con la mitad: sus luces se superponen
+            visibles, alcance = visibles[::2], alcance * 1.3
+        for ser in visibles:
+            x, y = ser.posicion
+            lejos = 1 if ser.especie == "criatura" else 1.7
+            fuentes.append(((x - ox) * z, (y - oy) * z, atenuar(
+                ser.color, ajustes.LUZ_PROPIA * (1 + 0.8 * ser.pulso)), alcance * lejos))
+        for luminaria in luminarias:
+            x, y = luminaria.posicion
+            fuentes.append(((x - ox) * z, (y - oy) * z, atenuar(
+                luminaria.color, ajustes.LUZ_PROPIA * 0.8), alcance * 0.8))
+        for gigante in mundo.gigantes:
+            for i in range(0, len(gigante.cuerpo), 4):
+                x, y = gigante.cuerpo[i]
+                fuentes.append(((x - ox) * z, (y - oy) * z, leviatan.color_de_tramo(
+                    i / len(gigante.cuerpo)), alcance * (3.4 - 2 * i / len(gigante.cuerpo))))
+        return fuentes
 
     def los_visibles(self, objetos, margen=50):
         ox, oy = self.camara.origen()
@@ -122,13 +160,17 @@ class Representador:
     def animar(self, mundo, visibles, luminarias, dt):
         self.estelas.actualizar(visibles + luminarias, self.camara, dt)
         self.particulas.actualizar(mundo.ambiente, dt)
+        self.fragmentos.actualizar(dt)
+        de_cerca = self.camara.zoom > 0.5      # mas lejos la inercia no se nota
         for organismo in visibles:
+            if de_cerca:
+                detalles.mover_cuerpo(organismo, dt)
             # Con miedo, hambre o prisa la figura gira mas rapido
             ritmo = 0.35 + 0.35 * organismo.impulso + 0.8 * organismo.miedo
             organismo.animacion = (organismo.animacion + ritmo * dt) % 1
         for _ in range(min(6, len(visibles) // 12)):
             organismo = random.choice(visibles)
-            self.particulas.soltar(organismo.posicion, color_de(organismo), 1, 12, 1,
+            self.particulas.soltar(organismo.posicion, organismo.color, 1, 12, 1,
                                    organismo.radio * 0.8)
 
         for gigante in mundo.gigantes:
@@ -158,7 +200,8 @@ class Representador:
                     for i, segmento in enumerate(organismo.cuerpo):
                         self.particulas.soltar(segmento, color, 9, 45, 5, organismo.grosor(i))
                 color = self.color_propio(organismo)
-                self.particulas.soltar(organismo.posicion, color, 18, 16, 3.5, organismo.radio)
+                self.fragmentos.estallar(organismo, color)
+                self.particulas.soltar(organismo.posicion, color, 18, 60, 2.6, organismo.radio)
             elif suceso.tipo == "dividir":
                 self.particulas.soltar(organismo.posicion, color, 8, 50, 1, 6)
             elif suceso.tipo == "cazar" and organismo.absorcion:
@@ -170,7 +213,7 @@ class Representador:
     def color_propio(ser):
         """El que tendria sano, sin hambre ni miedo."""
         if ser.especie == "criatura":
-            return color_de_tono(round(ser.tono * 48) / 48)
+            return color_vivo(round(ser.tono * 48) / 48)
         return (color_de_raza(ser.raza) if ser.especie == "depredador"
                 else ajustes.COLOR_GIGANTE)
 
@@ -200,7 +243,7 @@ class Representador:
         if fuerza < 1:
             color = atenuar(color, max(1, round(fuerza * 4)) / 4)
         self.luz.poner(self.formas.imagen(
-            planta.tipo, planta.semilla % 5, madurez, radio, color), x, y)
+            planta.tipo, planta.semilla % 5, madurez, radio, color), x, y, ACLARAR)
 
     def dibujar_lazos(self, visibles):
         """Hilos de luz entre los que nadan en grupo: forman constelaciones."""
@@ -211,7 +254,7 @@ class Representador:
             otro = organismo.pariente
             if otro and otro.disponible:
                 pygame.draw.line(
-                    self.pantalla, atenuar(color_de(organismo), 0.35),
+                    self.pantalla, atenuar(organismo.color, 0.35),
                     ((organismo.posicion.x - ox) * z, (organismo.posicion.y - oy) * z),
                     ((otro.posicion.x - ox) * z, (otro.posicion.y - oy) * z), ancho)
 
@@ -220,15 +263,32 @@ class Representador:
         z = self.camara.zoom
         x = (organismo.posicion.x - ox) * z
         y = (organismo.posicion.y - oy) * z
-        # Late al nadar y se hincha al comer
-        radio = organismo.radio * z * (
-            1 + 0.1 * math.sin(organismo.nado) + 0.35 * organismo.pulso)
-        color = color_de(organismo)
+        radio = organismo.radio * z * detalles.latido(organismo)
+        color = organismo.color
         cuadro = int(organismo.animacion * CUADROS) % CUADROS
+        evolucion = evolucion_de(organismo)
+
+        recien_nacido = organismo.generacion > 1 and organismo.edad < self.SEGUNDOS_NACIENDO
+        if recien_nacido:
+            avance = organismo.edad / self.SEGUNDOS_NACIENDO
+            detalles.nacer(organismo, self.pantalla, self.luz, x, y, radio, color, avance)
+            color = atenuar(color, max(1, round(avance * 5)) / 5)
+            radio *= 0.5 + 0.5 * avance
+        elif organismo.especie == "depredador":
+            # Su aura rojiza se ve antes que su figura
+            self.luz.brillar(x, y, atenuar(color, 0.55), int(radio * 2.8) + 2)
+        if organismo.pulso > 0.15:
+            self.luz.brillar(x, y, atenuar(mezclar(color, BLANCO, 0.5), organismo.pulso * 0.7),
+                             int(radio * 2.2) + 2)
 
         if organismo.division is None:
-            self.luz.poner(self.formas.imagen(
-                organismo.forma, organismo.simetria, cuadro, radio, color), x, y)
+            imagen = self.formas.imagen(
+                organismo.forma, organismo.simetria, cuadro, radio, color, evolucion)
+            if (radio > 6 and self.deformables > 0
+                    and (organismo.estira > 0.07 or organismo.ladeo > 0.07)):
+                self.deformables -= 1
+                imagen = detalles.deformar(imagen, organismo)
+            self.luz.poner(imagen, x, y, ACLARAR)
         else:
             # Se desdobla: dos figuras iguales que se separan girando al reves
             avance = organismo.division
@@ -238,9 +298,12 @@ class Representador:
             dy = math.sin(angulo) * organismo.radio * 0.9 * avance * z
             for lado, paso in ((1, cuadro), (-1, (CUADROS - cuadro) % CUADROS)):
                 self.luz.poner(self.formas.imagen(
-                    organismo.forma, organismo.simetria, paso, radio, color),
-                    x + dx * lado, y + dy * lado)
+                    organismo.forma, organismo.simetria, paso, radio, color, evolucion),
+                    x + dx * lado, y + dy * lado, ACLARAR)
 
+        if z >= ajustes.ZOOM_DE_DETALLES and not recien_nacido:
+            detalles.adornos(organismo, self.pantalla, self.luz, x, y,
+                             organismo.radio * z, color)
         if organismo.absorcion:
             self.dibujar_absorcion(organismo, x, y, z)
         if organismo.alerta > 0:
@@ -250,7 +313,7 @@ class Representador:
         """Una chispa con cuatro puntas, unida por un hilo a su anfitriona."""
         x, y = self.camara.a_pantalla(*luminaria.posicion)
         z = self.camara.zoom
-        color = color_de(luminaria)
+        color = luminaria.color
         latido = 1 + 0.25 * math.sin(luminaria.edad * 5 + luminaria.fase)
         if luminaria.anfitriona:
             pygame.draw.line(self.pantalla, atenuar(color, 0.4), (x, y),
@@ -276,7 +339,7 @@ class Representador:
             cuadro = int(absorcion.avance * 60) % CUADROS
             self.luz.poner(self.formas.imagen(
                 alimento.forma, alimento.simetria, cuadro,
-                absorcion.radio * z * (0.3 + 0.7 * queda), color), x, y)
+                absorcion.radio * z * (0.3 + 0.7 * queda), color), x, y, ACLARAR)
 
     def dibujar_alerta(self, organismo, x, y, z):
         """Destello con el que una criatura avisa que hay peligro."""

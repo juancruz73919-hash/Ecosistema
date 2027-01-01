@@ -5,6 +5,8 @@ import colorsys
 import pygame
 
 SUMAR = pygame.BLEND_RGB_ADD
+# Se queda con lo mas claro: al juntarse muchas figuras no se queman en blanco
+ACLARAR = pygame.BLEND_RGB_MAX
 
 
 def atenuar(color, fuerza):
@@ -25,6 +27,8 @@ def color_de_tono(tono, saturacion=1):
 
 
 class Luz:
+    ESCALA = 10         # reduccion del mapa de luz
+
     def __init__(self, pantalla):
         self.imagenes = {}
         self.pendientes = []
@@ -32,6 +36,8 @@ class Luz:
 
     def cambiar_pantalla(self, pantalla):
         self.pantalla = pantalla
+        self.velo = None
+        self.turno = False
         ancho, alto = pantalla.get_size()
         self.media = pygame.Surface((ancho // 2, alto // 2))
 
@@ -39,7 +45,9 @@ class Luz:
         """Un resplandor con un punto solido en el centro.
         Se guarda para no calcularlo en cada cuadro."""
         # Agrupar colores y tamanos parecidos evita guardar miles de imagenes
-        color = tuple(min(255, int(canal + 8) // 16 * 16) for canal in color)
+        r, v, a = color
+        color = (min(255, int(r + 8) // 16 * 16), min(255, int(v + 8) // 16 * 16),
+                 min(255, int(a + 8) // 16 * 16))
         if radio > 12:
             radio = radio // 4 * 4
         clave = (color, radio, punto)
@@ -59,15 +67,44 @@ class Luz:
         if max(color) >= 8:
             self.poner(self.imagen(color, max(1, radio), punto), x, y)
 
-    def poner(self, imagen, x, y):
-        """Suma una imagen centrada en un punto de la pantalla."""
-        mitad = imagen.get_width() / 2
-        self.pendientes.append((imagen, (x - mitad, y - mitad), None, SUMAR))
+    def poner(self, imagen, x, y, modo=SUMAR):
+        """Agrega una imagen centrada en un punto de la pantalla."""
+        ancho, alto = imagen.get_size()
+        self.pendientes.append((imagen, (x - ancho / 2, y - alto / 2), None, modo))
 
     def volcar(self):
         """Pinta de una vez todo lo acumulado: es mas rapido que uno por uno."""
         self.pantalla.blits(self.pendientes, False)
         self.pendientes.clear()
+
+    def necesita_mapa(self):
+        """El mapa de luz se renueva un cuadro si y otro no: es tan difuso que
+        no se nota."""
+        self.turno = not self.turno
+        return self.turno or self.velo is None
+
+    def calcular_mapa(self, fuentes, penumbra):
+        """Cada ser vivo ilumina lo que ya esta dibujado (plantas y fondo) y lo
+        tine de su color. Se calcula en una imagen diminuta que luego se amplia:
+        cuesta casi lo mismo con diez fuentes que con mil."""
+        ancho, alto = self.pantalla.get_size()
+        self.mapa_de_luz = pygame.Surface((ancho // self.ESCALA, alto // self.ESCALA))
+        manchas = []
+        for x, y, color, radio in fuentes:
+            imagen = self.imagen(color, max(2, int(radio / self.ESCALA)), 0)
+            mitad = imagen.get_width() / 2
+            manchas.append((imagen, (x / self.ESCALA - mitad, y / self.ESCALA - mitad),
+                            None, ACLARAR))
+        self.mapa_de_luz.blits(manchas, False)
+        velo = self.mapa_de_luz.copy()
+        velo.blit(self.mapa_de_luz, (0, 0), special_flags=SUMAR)
+        base = int(255 * penumbra)
+        velo.fill((base, base, base), special_flags=SUMAR)
+        self.velo = pygame.transform.smoothscale(velo, (ancho, alto))
+
+    def iluminar(self):
+        self.volcar()
+        self.pantalla.blit(self.velo, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
 
     def resplandecer(self, fuerza, estela, manchas=()):
         """Suma encima la escena difuminada y la capa de estelas: todo lo claro
@@ -75,11 +112,17 @@ class Luz:
         self.volcar()
         ancho, alto = self.pantalla.get_size()
         chica = pygame.transform.smoothscale(self.pantalla, (ancho // 6, alto // 6))
+        # Solo irradia lo claro: lo tenue no ensucia el negro
+        chica.fill((26, 26, 26), special_flags=pygame.BLEND_RGB_SUB)
         minima = pygame.transform.smoothscale(chica, (ancho // 20, alto // 20))
         chica.blit(pygame.transform.smoothscale(minima, chica.get_size()), (0, 0),
                    special_flags=SUMAR)
         nivel = int(255 * max(0, min(1, fuerza)))
         chica.fill((nivel, nivel, nivel), special_flags=pygame.BLEND_RGB_MULT)
+        # La luz de cada ser tambien se nota en el agua
+        ambiente = pygame.transform.smoothscale(self.mapa_de_luz, chica.get_size())
+        ambiente.fill((60, 60, 60), special_flags=pygame.BLEND_RGB_MULT)
+        chica.blit(ambiente, (0, 0), special_flags=SUMAR)
         pygame.transform.smoothscale(chica, self.media.get_size(), self.media)
         for imagen, lugar in manchas:
             self.media.blit(imagen, lugar, special_flags=SUMAR)

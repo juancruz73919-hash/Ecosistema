@@ -4,13 +4,14 @@ Se dibujan una sola vez en grande y en blanco; despues se achican, se tinen del
 color de cada ser vivo y se guardan. Asi dibujar uno cuesta casi nada, aunque
 haya mil en pantalla."""
 
+import colorsys
 import math
 
 import pygame
 
 from configuracion import ajustes
 from configuracion.especies import RAZAS
-from visualizaciones.luz import SUMAR, atenuar, color_de_tono
+from visualizaciones.luz import SUMAR, atenuar, color_de_tono, mezclar
 
 CUADROS = 20            # imagenes por animacion
 LADO = 144              # tamano de la imagen maestra
@@ -41,7 +42,7 @@ class Trazo:
         for punto in puntos:
             pygame.draw.circle(self.tinta, (nivel,) * 3, punto, ancho / 2 - 0.5)
         if ancho >= 4:
-            pygame.draw.lines(self.blanco, (int(nivel * 0.45),) * 3, cerrada, puntos, 2)
+            pygame.draw.lines(self.blanco, (int(nivel * 0.8),) * 3, cerrada, puntos, 2)
 
     def relleno(self, puntos, fuerza):
         pygame.draw.polygon(self.tinta, (int(255 * fuerza),) * 3, puntos)
@@ -61,8 +62,8 @@ def poligonos(t, n, f):
         giro = (f if capa % 2 == 0 else -f) * VUELTA / n
         puntos = [_polar(giro + i * VUELTA / n, tamano) for i in range(n)]
         if capa == 0:
-            t.relleno(puntos, 0.12)
-        t.linea(puntos, 6 - capa, 1 - capa * 0.12, True)
+            t.relleno(puntos, 0.05)
+        t.linea(puntos, 5 - capa, 1 - capa * 0.12, True)
         if capa < 2:
             for punto in puntos:
                 t.punto(punto, 8 - capa * 2)
@@ -290,6 +291,7 @@ class Formas:
         self.maestras = {}
         self.chicas = {}
         self.listas = {}
+        self.degradados = {}
         self.memoria = 0
 
     def maestra(self, forma, n, cuadro):
@@ -302,23 +304,59 @@ class Formas:
                 FIGURAS[forma](trazo, n, cuadro / CUADROS)
             tinta = pygame.transform.smoothscale(trazo.tinta, (LADO, LADO))
             blanco = pygame.transform.smoothscale(trazo.blanco, (LADO, LADO))
-            # El halo: la misma figura muy difusa, sumada encima
-            for lado, fuerza in ((LADO // 6, 150), (LADO // 14, 170)):
-                halo = pygame.transform.smoothscale(tinta, (lado, lado))
+            # Tres capas: nucleo casi blanco, borde de color y un halo que se
+            # desvanece. El de las plantas es mas corto, para que no compitan
+            es_planta = forma in FIGURAS_DE_PLANTAS
+            nucleo = (150 if es_planta else 255,) * 3
+            blanco.fill(nucleo, special_flags=pygame.BLEND_RGB_MULT)
+            capas = ((6, 90),) if es_planta else ((5, 120), (10, 130), (18, 110))
+            if forma == "poligonos":        # sus lineas juntas se empastan con mucho halo
+                capas = ((5, 60), (12, 90))
+            figura = tinta.copy()
+            for reduccion, fuerza in capas:
+                lado = LADO // reduccion
+                halo = pygame.transform.smoothscale(figura, (lado, lado))
                 halo = pygame.transform.smoothscale(halo, (LADO, LADO))
                 halo.fill((fuerza,) * 3, special_flags=pygame.BLEND_RGB_MULT)
                 tinta.blit(halo, (0, 0), special_flags=SUMAR)
             self.maestras[clave] = tinta, blanco
         return self.maestras[clave]
 
-    def imagen(self, forma, n, cuadro, radio, color):
-        """La figura lista para dibujar, con `radio` en pixeles de pantalla."""
+    def degradado(self, color, cuadro, lado, evolucion):
+        """Colores que recorren el cuerpo: giran con la animacion. Cuanto mas
+        evolucionado el linaje, mas tornasol."""
+        clave = color, cuadro // 2, evolucion
+        chico = self.degradados.get(clave)
+        if chico is None:
+            fuerza = max(color) / 255
+            tono = colorsys.rgb_to_hsv(*color)[0]
+            base = mezclar((0, 0, 0), color, 1 / max(fuerza, 0.01))     # a pleno brillo
+            abanico = (0.035, 0.07, 0.14)[evolucion]
+            chico = pygame.Surface((12, 12))
+            for px in range(12):
+                for py in range(12):
+                    dx, dy = px - 5.5, py - 5.5
+                    onda = math.sin(math.atan2(dy, dx) + math.hypot(dx, dy) * 0.45
+                                    - cuadro // 2 * VUELTA / (CUADROS // 2))
+                    vivo = color_vivo(tono + abanico * onda, 0.9 * evolucion * (onda > 0.55))
+                    # Conserva la palidez del miedo y el color propio de la raza
+                    chico.set_at((px, py), atenuar(mezclar(base, vivo, 0.75), fuerza))
+            if len(self.degradados) > 3000:
+                self.degradados.clear()
+            self.degradados[clave] = chico
+        return pygame.transform.smoothscale(chico, (lado, lado))
+
+    def imagen(self, forma, n, cuadro, radio, color, evolucion=None):
+        """La figura lista para dibujar, con `radio` en pixeles de pantalla.
+        Con `evolucion` (de 0 a 2) su color es un degradado en movimiento."""
         # Escalones de tamano: 3, 4, 5... y mas separados al crecer
         if radio > 12:
             radio = round(radio / 2) * 2 if radio < 30 else round(radio / 5) * 5
         else:
             radio = max(2, round(radio))
-        clave = forma, n, cuadro, radio, color
+            if radio < 8 and forma in FIGURAS:
+                cuadro -= cuadro % 2    # de lejos no se nota la diferencia
+        clave = forma, n, cuadro, radio, color, evolucion
         lista = self.listas.get(clave)
         if lista is None:
             if self.memoria > self.MEMORIA:
@@ -334,9 +372,17 @@ class Formas:
                 self.chicas[clave[:4]] = chica
                 self.memoria += lado * lado * 8
             lista = chica[0].copy()
-            lista.fill(color, special_flags=pygame.BLEND_RGB_MULT)
-            if max(color) > 150:
-                lista.blit(chica[1], (0, 0), special_flags=SUMAR)
+            if evolucion is None or radio < 5:
+                lista.fill(color, special_flags=pygame.BLEND_RGB_MULT)
+            else:
+                lista.blit(self.degradado(color, cuadro, lado, evolucion), (0, 0),
+                           special_flags=pygame.BLEND_RGB_MULT)
+            # El nucleo se apaga junto con el color
+            nucleo = chica[1]
+            if max(color) < 230:
+                nucleo = nucleo.copy()
+                nucleo.fill((max(color),) * 3, special_flags=pygame.BLEND_RGB_MULT)
+            lista.blit(nucleo, (0, 0), special_flags=SUMAR)
             self.listas[clave] = lista
             self.memoria += lado * lado * 4
         return lista
@@ -351,21 +397,33 @@ def color_de_raza(raza, familia=0):
     if raza in COLORES_DE_DEPREDADOR:
         return COLORES_DE_DEPREDADOR[raza]
     minimo, maximo = RAZAS[raza].tonos
-    return color_de_tono(minimo + (maximo - minimo) * (0.75 if familia else 0.25))
+    return color_vivo(minimo + (maximo - minimo) * (0.75 if familia else 0.25))
+
+
+def color_vivo(tono, miedo=0):
+    """El azul puro se ve oscuro sobre negro: se aclara un poco."""
+    azul = max(0, 1 - abs(tono - 0.66) / 0.1)
+    return color_de_tono(tono, 1 - 0.3 * azul - 0.2 * miedo)
 
 
 def color_de(organismo):
     """Cada familia tiene su color, que cambia poco a poco al heredarse.
-    Se apaga y titila con el hambre, y palidece con el miedo."""
+    Se apaga y titila con el hambre, palidece con el miedo y destella al comer o
+    dividirse."""
     if organismo.especie == "luminaria":
         return atenuar(ajustes.COLOR_LUMINARIA, max(1, round(organismo.vida * 4)) / 4)
     if organismo.especie == "superdepredador":
         return ajustes.COLOR_GIGANTE
     brillo = 0.35 + 0.65 * organismo.vida / 100
     if organismo.energia < 40:
-        brillo *= 0.75 + 0.25 * math.sin(organismo.edad * 7)
+        # Cada vez mas apagada, y titila despacio como una lampara sin aceite
+        hambre = 1 - organismo.energia / 40
+        brillo *= 1 - 0.45 * hambre + 0.2 * hambre * math.sin(organismo.edad * 4)
+    brillo *= (ajustes.BRILLO_PRESAS if organismo.especie == "criatura"
+               else ajustes.BRILLO_DEPREDADORES)
+    brillo = max(brillo, organismo.pulso)
     # Pocos niveles distintos, para reutilizar las imagenes ya tenidas
-    nivel = max(1, round(brillo * 4))
+    nivel = max(1, min(5, round(brillo * 5)))
     if organismo.infeccion > 0:
         clave = -2, 0, nivel        # la plaga le roba su color
     elif organismo.especie == "depredador":
@@ -378,6 +436,11 @@ def color_de(organismo):
         if tono == -2:
             base = ajustes.COLOR_PLAGA
         else:
-            base = COLORES_DE_DEPREDADOR.get(tono) or color_de_tono(tono / 48, 1 - 0.2 * miedo)
-        color = PALETA[clave] = atenuar(base, nivel / 4)
+            base = COLORES_DE_DEPREDADOR.get(tono) or color_vivo(tono / 48, miedo / 2)
+        color = PALETA[clave] = atenuar(base, nivel / 5)
     return color
+
+
+def evolucion_de(organismo):
+    """0, 1 o 2 segun las generaciones de su linaje."""
+    return 2 if organismo.generacion >= 8 else 1 if organismo.generacion >= 4 else 0
