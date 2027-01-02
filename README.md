@@ -43,6 +43,13 @@ dividen.
   espanta, así que las criaturas perseguidas se refugian a su lado. Tras seis comidas pone un huevo, y al morir su cuerpo abona el suelo.
 - **Luminarias** (chispas blancas): viven en simbiosis con las criaturas. Les dan
   energía de día y luz para ver de noche; sin una criatura que las proteja, se apagan.
+- **Hongos** (lila): sus hilos llegan a los cuerpos cercanos, los descomponen mucho más
+  rápido y hacen brotar más plantas.
+- **Parásitos** (gusanos ácidos): se enganchan a una criatura y le roban energía. Las de
+  buenas defensas se los arrancan, y las luminarias los espantan.
+- **Especies nuevas**: cuando un grupo cambia mucho, se separa con nombre, color y figura
+  propios (mariposas, hélices, coronas, prismas, medusas o copos). La tecla E muestra de
+  cuál viene cada una y cuáles se extinguieron.
 
 ## Cómo funciona
 
@@ -51,6 +58,17 @@ dividen.
 - **Hambre**: las hace buscar comida y apurarse. Su luz se apaga y titila.
 - **Miedo**: al notar un depredador huyen y lanzan un destello blanco que avisa a
   las criaturas cercanas.
+- **Mente**: cada ser decide con una red neuronal diminuta. Nace con instintos, aprende
+  de lo que le sale bien o mal y sus hijas la heredan con cambios. Se ve al seguirlo.
+- **Memoria**: recuerdan dónde comieron y dónde casi las cazan, y las hijas también.
+- **Señales**: un pulso blanco avisa de peligro; uno verde, que hay comida; uno rosa llama
+  a una pareja. Si otra de su especie responde, la hija mezcla los rasgos de las dos.
+- **Camuflaje y engaño**: algunas presas se quedan quietas y apagan su luz para que no las
+  vean. Algunos cazadores se disfrazan de loto y esperan; un corazón rojo los delata.
+- **Relieve**: los muros de cristal frenan el paso y tapan la vista, pero no el olor. Las
+  cuevas y los túneles esconden a las presas: un coloso no cabe.
+- **Enfermedades**: cada plaga es distinta y puede mutar. Quien la vence queda inmune, y
+  las defensas se heredan.
 - **Ciclo de la vida**: mueren de hambre o de viejas y se deshacen en partículas
   que abonan el suelo. Ahí brotan plantas nuevas.
 - **Evolución**: las hijas heredan el color, la figura, su simetría, el tamaño, la
@@ -83,8 +101,12 @@ dividen.
 | Rueda del ratón | Acercar y alejar |
 | Arrastrar o flechas | Mover la cámara |
 | 0 | Ver el mundo entero |
-| Clic en un ser vivo | Seguirlo y ver su vida, energía, hambre y sentidos |
+| Clic en un ser vivo | Seguirlo y ver su estado, familia, historia y mente |
 | Botón derecho y arrastrar | Mover la cámara aunque haya un poder elegido |
+| C | Controlar al ser elegido, o soltarlo |
+| E | Árbol de las especies |
+| N | Editor de criaturas |
+| T | Retos |
 | B | Seguir al superdepredador |
 | P | Mostrar u ocultar el panel de control |
 | 1 a 9, Esc | Elegir un poder, o volver a mirar |
@@ -96,9 +118,19 @@ dividen.
 | Espacio | Pausa |
 | R | Reiniciar |
 
+**Al controlar un ser vivo**: WASD, flechas o clic sostenido para nadar, Mayús para
+correr, F para dividirte, X para esconderte y Q para llamar a las demás. Comes lo que
+tocas. Si mueres, C te deja seguir con una descendiente.
+
+**Editor**: eliges cómo vive, su figura, su color y sus rasgos, y la sueltas con un clic.
+Ser mejor en algo gasta más energía.
+
+**Retos**: salvar a las devotas, sobrevivir al superdepredador, fundar un linaje o cuidar
+el equilibrio. Se juegan en un mundo aparte; con Esc vuelves al tuyo.
+
 El panel cambia la comida, la velocidad, el límite de seres, la duración del día y la
 mutación. También tiene los poderes: sembrar plantas, soltar seres vivos, crear
-remolinos y provocar eventos donde hagas clic. Si pulsas otra vez Plantas, Criaturas o
+remolinos, levantar muros y provocar eventos donde hagas clic. Si pulsas otra vez Plantas, Criaturas o
 el botón de depredadores, eliges el tipo.
 
 El mundo se guarda en `partidas/mundo.json`. Hay una sola partida: guardar de nuevo

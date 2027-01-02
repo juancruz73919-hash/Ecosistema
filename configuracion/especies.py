@@ -102,5 +102,9 @@ LEVIATAN = Raza(
     rango_olfato=ajustes.OLFATO_GIGANTE, rango_visual=ajustes.VISTA_GIGANTE,
     gasto=ajustes.GASTO_GIGANTE, resistencia=6)
 
+# Solo las lucen las especies que aparecen durante la partida
+FORMAS_NUEVAS = ("mariposa", "helice", "corona", "prisma", "medusa", "copo")
+TONOS_DE_PRESAS = (0.42, 0.92)
+
 RAZAS = {**PRESAS, **DEPREDADORES, "leviatan": LEVIATAN}
 RASGOS = {nombre: raza.rasgos for nombre, raza in RAZAS.items()}

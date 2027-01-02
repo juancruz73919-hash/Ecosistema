@@ -11,7 +11,8 @@ ANCHO = 214
 
 
 class Deslizador:
-    def __init__(self, nombre, ajuste, minimo, maximo, formato):
+    def __init__(self, nombre, ajuste, minimo, maximo, formato, dueno=ajustes):
+        self.dueno = dueno          # donde vive el valor que cambia
         self.nombre, self.ajuste = nombre, ajuste
         self.minimo, self.maximo = minimo, maximo
         self.formato = formato
@@ -19,18 +20,33 @@ class Deslizador:
 
     @property
     def valor(self):
-        return getattr(ajustes, self.ajuste)
+        return getattr(self.dueno, self.ajuste)
 
     def poner(self, valor):
         """Cambia el ajuste, siempre dentro de sus limites."""
         valor = max(self.minimo, min(self.maximo, valor))
         if isinstance(self.valor, int) and self.maximo > 10:
             valor = round(valor)
-        setattr(ajustes, self.ajuste, valor)
+        setattr(self.dueno, self.ajuste, valor)
 
     def arrastrar(self, x):
         avance = (x - self.zona.x - 8) / (self.zona.width - 16)
         self.poner(self.minimo + avance * (self.maximo - self.minimo))
+
+    def dibujar(self, pantalla, escribir, agarrado=False):
+        zona = self.zona
+        escribir(self.nombre, zona.x + 2, zona.y)
+        if self.formato:
+            escribir(self.formato.format(self.valor), zona.right - 2, zona.y,
+                     (225, 240, 245), derecha=True)
+        avance = (self.valor - self.minimo) / (self.maximo - self.minimo)
+        inicio, y, largo = zona.x + 8, zona.y + 24, zona.width - 16
+        pygame.draw.line(pantalla, (0, 60, 75), (inicio, y), (inicio + largo, y), 3)
+        pygame.draw.line(pantalla, CIAN, (inicio, y), (inicio + largo * avance, y), 3)
+        encima = agarrado or zona.collidepoint(pygame.mouse.get_pos())
+        pygame.draw.circle(pantalla, (0, 90, 110), (inicio + largo * avance, y), 9)
+        pygame.draw.circle(pantalla, (255, 255, 255) if encima else CIAN,
+                           (inicio + largo * avance, y), 6)
 
 
 DESLIZADORES = [
@@ -53,6 +69,8 @@ PODERES = [
     ("tormenta", "Tormenta", (130, 140, 255)),
     ("plaga", "Plaga", ajustes.COLOR_PLAGA),
     ("meteorito", "Meteorito", (255, 110, 50)),
+    ("cristal", "Muro", (110, 170, 255)),
+    ("disenada", "Mi criatura", (255, 120, 240)),
 ]
 
 # Al volver a pulsar estos poderes se elige el tipo: None es una mezcla
@@ -65,6 +83,8 @@ VARIANTES = {
 ACCIONES = [
     ("guardar", "Guardar"), ("abrir", "Abrir"),
     ("graficas", "Gráficas"), ("seguir", "Ver gigante"),
+    ("arbol", "Especies"), ("editor", "Editor"),
+    ("controlar", "Controlar"), ("retos", "Retos"),
     ("pausa", "Pausa"), ("guia", "Guía"), ("reiniciar", "Reiniciar"),
 ]
 
@@ -139,18 +159,7 @@ class Panel:
         pygame.draw.rect(pantalla, (0, 70, 90), self.zona, 1, 6)
         raton = pygame.mouse.get_pos()
         for d in DESLIZADORES:
-            escribir(d.nombre, d.zona.x + 2, d.zona.y)
-            escribir(d.formato.format(d.valor), d.zona.right - 2, d.zona.y,
-                     (225, 240, 245), derecha=True)
-            avance = (d.valor - d.minimo) / (d.maximo - d.minimo)
-            inicio, y = d.zona.x + 8, d.zona.y + 24
-            largo = d.zona.width - 16
-            pygame.draw.line(pantalla, (0, 60, 75), (inicio, y), (inicio + largo, y), 3)
-            pygame.draw.line(pantalla, CIAN, (inicio, y), (inicio + largo * avance, y), 3)
-            encima = d is self.agarrado or d.zona.collidepoint(raton)
-            pygame.draw.circle(pantalla, (0, 90, 110), (inicio + largo * avance, y), 9)
-            pygame.draw.circle(pantalla, (255, 255, 255) if encima else CIAN,
-                               (inicio + largo * avance, y), 6)
+            d.dibujar(pantalla, escribir, d is self.agarrado)
 
         escribir("Poderes (clic en el mundo)", *self.titulo_poderes)
         datos = {nombre: (texto, color) for nombre, texto, color in PODERES}

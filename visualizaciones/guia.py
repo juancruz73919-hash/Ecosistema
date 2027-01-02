@@ -3,17 +3,19 @@
 import pygame
 from pygame import Vector2
 
+from configuracion import ajustes
 from configuracion.especies import DEPREDADORES, LEVIATAN, PLANTAS, PRESAS
 from entidades.superdepredador import Superdepredador
 from visualizaciones import leviatan
 from visualizaciones.formas import CUADROS, color_de_raza
+from visualizaciones.ventana import CLARO, TENUE, Ventana
 
-CLARO, TENUE = (235, 245, 250), (150, 175, 185)
 
+class Guia(Ventana):
+    titulo, tecla = "Guía de especies", "H"
 
-class Guia:
     def __init__(self):
-        self.abierta = False
+        super().__init__()
         self.modelo = Superdepredador((0, 0))
         self.modelo.direccion = 0
         self.modelo.cuerpo = [Vector2(-22 * (i + 1), 0) for i in range(len(self.modelo.cuerpo))]
@@ -21,14 +23,7 @@ class Guia:
     def dibujar(self, pantalla, formas, escribir, luz):
         if not self.abierta:
             return
-        ancho, alto = 700, 520
-        x = (pantalla.get_width() - ancho) // 2
-        y = max(36, (pantalla.get_height() - alto) // 2)
-        zona = pygame.Rect(x, y, ancho, alto)
-        pantalla.fill((22, 22, 26), zona, special_flags=pygame.BLEND_RGB_MULT)
-        pygame.draw.rect(pantalla, (0, 110, 140), zona, 1, 8)
-        escribir("Guía de especies", x + 20, y + 14, CLARO)
-        escribir("H: cerrar", zona.right - 20, y + 14, TENUE, derecha=True)
+        x, y = self.marco(pantalla, escribir)
         cuadro = pygame.time.get_ticks() // 120 % CUADROS
 
         escribir("Plantas", x + 20, y + 44, TENUE)
@@ -57,6 +52,12 @@ class Guia:
         escribir(LEVIATAN.nombre, x + 150, fila + 6, CLARO)
         escribir(LEVIATAN.descripcion, x + 150, fila + 24, TENUE)
         self.centro = x + 112, fila + 20
+        for i, (texto, color) in enumerate((
+                ("Luminaria: da energía a quien la cuida", ajustes.COLOR_LUMINARIA),
+                ("Hongo: vuelve los restos plantas", ajustes.COLOR_HONGO),
+                ("Parásito: le roba energía a su huésped", ajustes.COLOR_PARASITO))):
+            luz.brillar(x + 424, fila + 6 + i * 20, color, 12, 3)
+            escribir(texto, x + 436, fila - 1 + i * 20, TENUE)
         luz.volcar()
         leviatan.dibujar(self.modelo, pantalla, luz, self, pygame.time.get_ticks() / 1000)
         luz.volcar()
