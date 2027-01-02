@@ -110,7 +110,7 @@ CRECIMIENTO_PLANTA = 8           # energia que gana por segundo hasta madurar
 
 # Al morir, el cuerpo abona el suelo y ahi brotan plantas
 PLANTAS_POR_CUERPO = 2
-SEGUNDOS_PARA_ABONAR = 6
+SEGUNDOS_PARA_ABONAR = 14        # los hongos lo hacen mucho mas rapido
 
 # --- Zonas ---
 CANTIDAD_OASIS = 3
@@ -123,6 +123,34 @@ CALOR_DEL_DESIERTO = 0.7         # gasto extra, sin resistencia
 SEGUNDOS_ENTRE_EVENTOS = 50
 DANIO_DE_PLAGA = 9               # vida por segundo
 SEGUNDOS_DE_PLAGA = 12
+
+# --- Mentes ---
+APRENDIZAJE = 0.05               # cuanto cambia el cerebro con cada experiencia
+SEGUNDOS_DE_RECUERDO = 45        # lo que tarda en olvidar un lugar
+ALCANCE_DE_REFUGIO = 190         # desde aqui corre a esconderse a una cueva
+SEGUNDOS_LLAMANDO = 4            # busca pareja este tiempo; si nadie viene, se divide sola
+ENERGIA_PARA_SER_PAREJA = 55
+SEGUNDOS_DE_EMBOSCADA = 14       # paciencia de un cazador disfrazado de planta
+
+# --- Especies nuevas ---
+ESPECIES_MAXIMAS = 16
+GRUPO_PARA_ESPECIE = 8          # cuantas parecidas entre si hacen falta
+DISTANCIA_DE_ESPECIE = 0.45      # cuanto deben alejarse de su especie
+
+# --- Hongos y parasitos ---
+CANTIDAD_HONGOS = 14
+HONGOS_MAXIMOS = 60
+ALCANCE_DE_HONGO = 150           # hasta donde llegan sus hilos
+SEGUNDOS_DE_HONGO = 30           # lo que aguanta sin nada que descomponer
+CANTIDAD_PARASITOS = 10
+PARASITOS_MAXIMOS = 60
+ROBO_DE_PARASITO = 1.1           # energia por segundo
+ROBO_PARA_MULTIPLICARSE = 42
+
+# --- Relieve ---
+CANTIDAD_CUEVAS = 3
+CANTIDAD_TUNELES = 3
+CANTIDAD_MUROS = 4
 
 # --- Ambiente ---
 SEGUNDOS_POR_ESTACION = 90
@@ -143,6 +171,9 @@ COLOR_DEPREDADOR = (255, 30, 75)
 COLOR_CENTELLA = (255, 95, 20)
 COLOR_GIGANTE = (255, 185, 45)
 COLOR_LUMINARIA = (255, 238, 210)
+COLOR_HONGO = (205, 150, 255)
+COLOR_PARASITO = (190, 255, 40)
+COLOR_CRISTAL = (70, 150, 235)
 COLOR_OASIS = (0, 170, 110)
 COLOR_DESIERTO = (190, 95, 20)
 COLOR_TOXICA = (130, 200, 0)

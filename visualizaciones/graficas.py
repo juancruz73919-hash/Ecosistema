@@ -1,9 +1,9 @@
-"""Graficas en vivo: poblacion, familias dominantes y arbol genealogico."""
+"""Graficas en vivo: poblacion, especies dominantes y arbol genealogico."""
 
 import pygame
 
-from sistemas.genealogia import FAMILIAS, tono_de_familia
-from visualizaciones.formas import color_de_raza
+from configuracion.especies import PRESAS
+from visualizaciones.formas import color_de_raza, color_vivo
 from visualizaciones.luz import atenuar, color_de_tono
 
 ANCHO = 300
@@ -39,7 +39,7 @@ class Graficas:
             self.dibujar_serie(pantalla, escribir, zona, nombre, serie)
         y = arriba + 186
         if alto >= 310:
-            self.dibujar_familias(pantalla, escribir, mundo, y)
+            self.dibujar_especies(pantalla, escribir, mundo, y)
             y += 116
         if self.zona.bottom - y > 80:
             self.dibujar_arbol(pantalla, escribir, mundo, elegido,
@@ -73,21 +73,20 @@ class Graficas:
             escribir(str(serie[-1]), zona.right - 4, zona.y, CLARO, derecha=True)
         pygame.draw.circle(pantalla, color, puntos[cual], 4)
 
-    def dibujar_familias(self, pantalla, escribir, mundo, y):
-        escribir("Familias dominantes", 12, y)
-        cuentas = mundo.estadisticas.familias
-        tope = max(max(cuentas), 1)
-        for i, (nombre, cantidad) in enumerate(zip(FAMILIAS, cuentas)):
+    def dibujar_especies(self, pantalla, escribir, mundo, y):
+        escribir("Especies dominantes", 12, y)
+        linajes = sorted((l for l in mundo.especiacion.vivas() if l.raza in PRESAS),
+                         key=lambda l: -l.vivos)[:6]
+        tope = max([linaje.vivos for linaje in linajes] + [1])
+        for i, linaje in enumerate(linajes):
             fila = y + 18 + i * 15
-            escribir(nombre, 12, fila, TENUE)
-            if cantidad:
-                largo = max(3, 160 * cantidad / tope)
-                pygame.draw.rect(pantalla, color_de_tono(tono_de_familia(i), 0.75),
-                                 (84, fila + 2, largo, 9), 0, border_top_right_radius=4,
-                                 border_bottom_right_radius=4)
-            else:
-                largo = 0
-            escribir(str(cantidad), 90 + largo, fila, CLARO)
+            escribir(linaje.nombre, 12, fila, TENUE)
+            largo = 150 * linaje.vivos / tope
+            if largo >= 1:
+                pygame.draw.rect(pantalla, atenuar(color_vivo(linaje.tono), 0.8),
+                                 (96, fila + 2, max(3, largo), 9), 0,
+                                 border_top_right_radius=4, border_bottom_right_radius=4)
+            escribir(str(linaje.vivos), 102 + largo, fila, CLARO)
 
     # --- Arbol genealogico ---
 

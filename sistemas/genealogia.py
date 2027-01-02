@@ -2,18 +2,6 @@
 
 from collections import deque
 
-# Cada raza de presa tiene dos familias
-FAMILIAS = ("Turquesa", "Celeste", "Azul", "Índigo", "Violeta", "Magenta")
-TONO_INICIAL, ANCHO_DE_FAMILIA = 0.45, 0.38 / 6
-
-
-def familia_de(tono):
-    return max(0, min(5, int((tono - TONO_INICIAL) / ANCHO_DE_FAMILIA)))
-
-
-def tono_de_familia(indice):
-    return TONO_INICIAL + (indice + 0.5) * ANCHO_DE_FAMILIA
-
 
 class Genealogia:
     """Guarda a los antepasados de quienes viven; a los demas los olvida."""
@@ -79,7 +67,6 @@ class Estadisticas:
         self.series = {nombre: deque(maxlen=self.MUESTRAS)
                        for nombre in ("Errantes", "Versátiles", "Devotas",
                                       "Colosos", "Centellas", "Plantas")}
-        self.familias = [0] * 6
         self.espera = 0
 
     def actualizar(self, dt, mundo):
@@ -93,6 +80,3 @@ class Estadisticas:
                              ("Centellas", "centella")):
             self.series[nombre].append(razas[raza])
         self.series["Plantas"].append(len(mundo.alimentos))
-        self.familias = [0] * 6
-        for organismo in mundo.organismos:
-            self.familias[familia_de(organismo.tono)] += 1

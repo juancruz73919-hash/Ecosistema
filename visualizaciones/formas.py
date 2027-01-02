@@ -140,6 +140,112 @@ def anillos(t, n, f):
     t.punto((C, C), 6 + 3 * math.sin(f * VUELTA) ** 2)
 
 
+# --- Las especies que aparecen durante la partida ---
+
+def mariposa(t, n, f):
+    """Pares de alas que se abren y se cierran."""
+    abre = 0.75 + 0.25 * math.cos(f * VUELTA)
+    for lado in (1, -1):
+        for base, largo in ((0.95, 1), (2.15, 0.72)):
+            ala = []
+            for k in range(22):
+                u = k / 21 * VUELTA
+                a = base * lado * abre + math.sin(u) * 0.42
+                ala.append(_polar(a, largo * (0.1 + 0.45 * (1 - math.cos(u)))))
+            t.relleno(ala, 0.16)
+            t.linea(ala, 5, 1, True)
+            t.punto(_polar(base * lado * abre, largo * 0.62), 5 + n * 0.5)
+    t.linea([_polar(0, 0.5), (C, C), _polar(math.pi, 0.55)], 7)
+    for lado in (0.35, -0.35):
+        t.linea([_polar(0, 0.45), _polar(lado, 0.95)], 3, 0.7)
+
+
+def helice(t, n, f):
+    """Dos hebras trenzadas que corren sin parar."""
+    for hebra in (0, math.pi):
+        puntos = []
+        for k in range(40):
+            u = k / 39 * 2 - 1
+            ola = math.sin(u * (2.5 + n * 0.3) - f * VUELTA + hebra)
+            puntos.append((C + u * R, C + ola * R * 0.5 * (1 - 0.45 * u * u)))
+        t.linea(puntos, 6, 1)
+        t.punto(puntos[0], 8)
+        t.punto(puntos[-1], 8)
+    for k in range(4, 38, 5):
+        u = k / 39 * 2 - 1
+        ola = math.sin(u * (2.5 + n * 0.3) - f * VUELTA) * R * 0.5 * (1 - 0.45 * u * u)
+        t.linea(((C + u * R, C + ola), (C + u * R, C - ola)), 3, 0.55)
+
+
+def corona(t, n, f):
+    """Un anillo de llamas alrededor de un vacio."""
+    puntas = n + 3
+    fuera = []
+    for i in range(puntas * 8):
+        a = i / (puntas * 8) * VUELTA
+        filo = 1 - abs(math.sin(a * puntas / 2 + f * math.pi))
+        fuera.append(_polar(a + 0.16 * filo, 0.56 + 0.44 * filo ** 1.6))
+    t.linea(fuera, 5, 1, True)
+    t.linea([_polar(i / 30 * VUELTA, 0.46) for i in range(30)], 6, 0.9, True)
+    t.linea([_polar(-f * VUELTA / 3 + i * VUELTA / 3, 0.28) for i in range(3)], 5, 1, True)
+    t.punto((C, C), 6)
+
+
+def prisma(t, n, f):
+    """Un cristal alambrico que da vueltas."""
+    lados = 3 + n % 3
+    giro = f * VUELTA / lados
+    caras = []
+    for altura, tamano in ((-0.62, 0.72), (0.62, 0.72)):
+        cara = []
+        for i in range(lados):
+            a = giro + i * VUELTA / lados
+            cara.append((C + math.cos(a) * R * tamano,
+                         C + (altura + math.sin(a) * 0.26) * R))
+        caras.append(cara)
+        t.relleno(cara, 0.2)
+        t.linea(cara, 5, 1, True)
+    for arriba, abajo in zip(*caras):
+        t.linea((arriba, abajo), 4, 0.8)
+        t.punto(arriba, 6)
+        t.punto(abajo, 6)
+    t.punto((C, C), 10)
+
+
+def medusa(t, n, f):
+    """Una cupula que late y arrastra hilos."""
+    late = 0.08 * math.sin(f * VUELTA)
+    cupula = [_polar(-math.pi / 2 * 1.15 + k / 20 * math.pi * 1.15, 0.95 + late)
+              for k in range(21)]
+    cupula = [(x - R * 0.1, y) for x, y in cupula]
+    t.relleno(cupula, 0.16)
+    t.linea(cupula, 6, 1, True)
+    for i in range(n):
+        alto = (i / (n - 1) * 2 - 1) * 0.72
+        hilo = []
+        for k in range(9):
+            g = k / 8
+            ola = math.sin(g * 5 - f * VUELTA + i) * 0.09 * g
+            hilo.append((C + R * (0.16 - 1.1 * g), C + R * (alto * (1 - 0.3 * g) + ola)))
+        t.linea(hilo, 4, 0.75)
+    for i in (-1, 0, 1):
+        t.punto((C + R * 0.5, C + R * 0.3 * i), 7)
+
+
+def copo(t, n, f):
+    """Un copo de nieve que se ramifica."""
+    for i in range(n):
+        a = (i + f) * VUELTA / n
+        t.linea(((C, C), _polar(a, 1)), 5, 1)
+        for lejos, largo in ((0.45, 0.24), (0.72, 0.2)):
+            x, y = _polar(a, lejos)
+            for lado in (0.9, -0.9):
+                t.linea(((x, y), (x + math.cos(a + lado) * R * largo,
+                                  y + math.sin(a + lado) * R * largo)), 4, 0.85)
+        t.punto(_polar(a, 1), 7)
+    t.punto((C, C), 10)
+
+
 # --- Depredadores: angulos y filos ---
 
 def estrella(t, n, f):
@@ -206,8 +312,14 @@ def rayo(t, n, f):
 FIGURAS = {
     "poligonos": poligonos, "rosa": rosa, "constelacion": constelacion,
     "espiral": espiral, "nudo": nudo, "anillos": anillos,
+    "mariposa": mariposa, "helice": helice, "corona": corona, "prisma": prisma,
+    "medusa": medusa, "copo": copo,
     "estrella": estrella, "vortice": vortice, "fortaleza": fortaleza, "rayo": rayo,
 }
+
+
+# Estas tienen cabeza y cola: se giran hacia donde nadan
+CON_FRENTE = {"mariposa", "helice", "medusa"}
 
 
 # --- Plantas ---
@@ -387,6 +499,25 @@ class Formas:
             self.memoria += lado * lado * 4
         return lista
 
+    PASO_DE_GIRO = 12       # grados entre una imagen girada y la siguiente
+
+    def girada(self, forma, n, cuadro, radio, color, evolucion, direccion):
+        """Como `imagen`, pero mirando hacia `direccion` si la figura tiene frente."""
+        derecha = self.imagen(forma, n, cuadro, radio, color, evolucion)
+        if forma not in CON_FRENTE:
+            return derecha
+        paso = round(math.degrees(direccion) / self.PASO_DE_GIRO) % (360 // self.PASO_DE_GIRO)
+        clave = forma, n, cuadro // 2, derecha.get_width(), color, evolucion, paso
+        giro = self.listas.get(clave)
+        if giro is None:
+            giro = pygame.transform.rotate(derecha, -paso * self.PASO_DE_GIRO)
+            lado, sobra = derecha.get_width(), giro.get_width() - derecha.get_width()
+            if sobra > 1:       # las esquinas quedan vacias al girar
+                giro = giro.subsurface((sobra // 2, sobra // 2, lado, lado)).copy()
+            self.listas[clave] = giro
+            self.memoria += lado * lado * 4
+        return giro
+
 
 PALETA = {}
 COLORES_DE_DEPREDADOR = {"coloso": ajustes.COLOR_DEPREDADOR, "centella": ajustes.COLOR_CENTELLA}
@@ -421,7 +552,7 @@ def color_de(organismo):
         brillo *= 1 - 0.45 * hambre + 0.2 * hambre * math.sin(organismo.edad * 4)
     brillo *= (ajustes.BRILLO_PRESAS if organismo.especie == "criatura"
                else ajustes.BRILLO_DEPREDADORES)
-    brillo = max(brillo, organismo.pulso)
+    brillo = max(brillo, organismo.pulso) * (1 - 0.8 * organismo.camuflaje)
     # Pocos niveles distintos, para reutilizar las imagenes ya tenidas
     nivel = max(1, min(5, round(brillo * 5)))
     if organismo.infeccion > 0:

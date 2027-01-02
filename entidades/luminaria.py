@@ -71,7 +71,7 @@ class Luminaria:
             x, y = self.posicion
             libres = [
                 o for o in mundo.mapa_criaturas.cerca(x, y, 130)
-                if o.disponible and o.simbionte is None
+                if o.disponible and o.simbionte is None and o.parasito is None
             ]
             if libres:
                 cercana = min(libres, key=lambda o: o.posicion.distance_squared_to(self.posicion))
@@ -80,6 +80,7 @@ class Luminaria:
                 if hacia.length() < 30:
                     self.anfitriona = cercana
                     cercana.simbionte = self
+                    cercana.anotar("Se unió a una luminaria")
         self.posicion.x += math.cos(self.direccion) * 70 * dt
         self.posicion.y += math.sin(self.direccion) * 70 * dt
         if not (10 < self.posicion.x < mundo.ancho - 10

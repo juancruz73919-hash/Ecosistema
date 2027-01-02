@@ -8,26 +8,31 @@ from pathlib import Path
 from pygame import Vector2
 
 from configuracion import ajustes
-from configuracion.especies import PLANTAS, PRESAS, RAZAS
+from configuracion.especies import FORMAS_NUEVAS, PLANTAS, PRESAS, RAZAS
 from entidades import organismo as modulo_organismo
 from entidades.alimento import Alimento
 from entidades.depredador import Depredador
+from entidades.hongo import Hongo
 from entidades.luminaria import Luminaria
 from entidades.organismo import Organismo
+from entidades.parasito import Parasito
 from entidades.superdepredador import Superdepredador
 from nucleo.mundo import Abono, Huevo, Mundo, Remolino
+from sistemas.especiacion import Linaje
 from sistemas.eventos import DURACION, Evento
 from sistemas.nidos import Nido
 from sistemas.zonas import Zona
 
 ARCHIVO = Path(__file__).resolve().parent.parent / "partidas" / "mundo.json"
-VERSION = 2
-PRIMERA_VERSION = 1             # sin razas ni tipos de planta; todavia se puede abrir
+VERSION = 3
+VIEJAS = (1, 2)                 # todavia se pueden abrir
 CLASES = {c.especie: c for c in (Organismo, Depredador, Superdepredador)}
 CONTADORES = ("nacimientos", "fallecidos", "cazadas", "devorados",
-              "brotes_pendientes", "espera_migracion", "espera_gigante")
+              "brotes_pendientes", "espera_migracion", "espera_gigante",
+              "cepa", "espera_parasitos")
 # Lo que no se guarda: se vuelve a calcular en el siguiente instante
-PASAJERO = {"division", "pariente", "objetivo", "absorcion", "nido", "simbionte", "anfitriona"}
+PASAJERO = {"division", "pariente", "objetivo", "absorcion", "nido", "simbionte", "anfitriona",
+            "parasito", "huesped", "padre", "ignorado", "linaje", "mando"}
 
 
 def _datos(objeto):
@@ -68,7 +73,9 @@ def a_datos(mundo, controles):
         if ser.absorcion:       # termina de digerir lo que estaba comiendo
             queda = ser.absorcion.energia * (1 - ser.absorcion.avance)
             datos["energia"] = min(ajustes.ENERGIA_MAXIMA, ser.energia + queda)
-        ficha = {"especie": ser.especie, "datos": datos, "nido": nidos.get(id(ser.nido))}
+        ficha = {"especie": ser.especie, "datos": datos, "nido": nidos.get(id(ser.nido)),
+                 "linaje": ser.linaje.id, "historia": ser.historia,
+                 "cerebro": ser.cerebro.pesos()}
         if ser.especie == "superdepredador":
             ficha["cuerpo"] = [[s.x, s.y] for s in ser.cuerpo]
         seres.append(ficha)
@@ -84,6 +91,12 @@ def a_datos(mundo, controles):
         "luminarias": [
             {"datos": _datos(l), "anfitriona": l.anfitriona.id if l.anfitriona else None}
             for l in mundo.luminarias],
+        "parasitos": [
+            {"datos": _datos(p), "huesped": p.huesped.id if p.huesped else None}
+            for p in mundo.parasitos],
+        "hongos": [_datos(hongo) for hongo in mundo.hongos],
+        "relieve": mundo.relieve.a_datos(),
+        "linajes": [dict(vars(linaje)) for linaje in mundo.especiacion.linajes.values()],
         "plantas": [_datos(planta) for planta in mundo.alimentos if planta.disponible],
         "abonos": [_datos(abono) for abono in mundo.abonos],
         "huevos": [{"datos": _datos(h), "madre": _datos(h.madre)} for h in mundo.huevos],
@@ -97,8 +110,10 @@ def a_datos(mundo, controles):
 
 def desde_datos(datos):
     """Reconstruye el mundo. Si algo no cuadra lanza un error y no cambia nada."""
-    if datos["version"] == PRIMERA_VERSION:
-        _poner_al_dia(datos)
+    if datos["version"] in VIEJAS:
+        if datos["version"] == 1:
+            _deducir_razas(datos)
+        _completar(datos)
     elif datos["version"] != VERSION:
         raise ValueError("es de otra versión")
     ancho, alto = datos["ancho"], datos["alto"]
@@ -113,6 +128,17 @@ def desde_datos(datos):
 
     mundo.zonas.lista = [_restaurar(Zona("oasis", origen, 1), z) for z in datos["zonas"]]
     mundo.zonas.calcular_tabla()
+    if datos["relieve"]:
+        mundo.relieve.desde_datos(datos["relieve"])
+    for ficha in datos["linajes"]:
+        linaje = Linaje(ficha["id"], str(ficha["nombre"]), ficha["raza"], float(ficha["tono"]),
+                        ficha["forma"], [float(r) for r in ficha["rasgos"]], ficha["madre"],
+                        float(ficha["nacimiento"]))
+        linaje.fin = ficha["fin"] and float(ficha["fin"])
+        linaje.vivos, linaje.maximo = int(ficha["vivos"]), int(ficha["maximo"])
+        if len(linaje.rasgos) != 8 or not _figura_valida(linaje.raza, linaje.forma):
+            raise ValueError("especie desconocida")
+        mundo.especiacion.linajes[linaje.id] = linaje
 
     mundo.organismos = [_ser(ficha, origen) for ficha in datos["seres"]]
     por_id = {ser.id: ser for ser in mundo.organismos}
@@ -122,12 +148,21 @@ def desde_datos(datos):
     for ser, ficha in zip(mundo.organismos, datos["seres"]):
         if ficha["nido"] is not None:
             ser.nido = mundo.nidos.lista[ficha["nido"]]
+        ser.linaje = (mundo.especiacion.linajes[ficha["linaje"]] if ficha["linaje"]
+                      else mundo.especiacion.original(ser.raza))
     for ficha in datos["luminarias"]:
         luminaria = _restaurar(Luminaria(origen), ficha["datos"])
         anfitriona = por_id.get(ficha["anfitriona"])
         if anfitriona and anfitriona.simbionte is None:
             luminaria.anfitriona, anfitriona.simbionte = anfitriona, luminaria
         mundo.luminarias.append(luminaria)
+    for ficha in datos["parasitos"]:
+        parasito = _restaurar(Parasito(origen), ficha["datos"])
+        huesped = por_id.get(ficha["huesped"])
+        if huesped and huesped.parasito is None:
+            parasito.huesped, huesped.parasito = huesped, parasito
+        mundo.parasitos.append(parasito)
+    mundo.hongos = [_restaurar(Hongo(origen), h) for h in datos["hongos"]]
 
     todos, mundo.organismos = mundo.organismos, []
     for ser in todos:
@@ -159,7 +194,20 @@ def desde_datos(datos):
     return mundo
 
 
-def _poner_al_dia(datos):
+def _figura_valida(raza, forma):
+    return raza in RAZAS and (
+        forma in RAZAS[raza].formas or raza != "leviatan" and forma in FORMAS_NUEVAS)
+
+
+def _completar(datos):
+    """Antes no habia mentes, especies nuevas, relieve, hongos ni parasitos."""
+    datos.update(relieve=None, linajes=[], parasitos=[], hongos=[])
+    datos["contadores"].update(cepa=0, espera_parasitos=60)
+    for ficha in datos["seres"]:
+        ficha.update(linaje=None, historia=None, cerebro=None)
+
+
+def _deducir_razas(datos):
     """Una partida vieja no tiene razas: se deducen del color y de la figura."""
     for ficha in datos["seres"]:
         ser = ficha["datos"]
@@ -178,8 +226,13 @@ def _poner_al_dia(datos):
 
 def _ser(ficha, origen):
     ser = _restaurar(CLASES[ficha["especie"]](origen), ficha["datos"])
-    if ser.raza not in ser.razas or ser.forma not in ser.tipo.formas or not 3 <= ser.simetria <= 8:
+    if (ser.raza not in ser.razas or not _figura_valida(ser.raza, ser.forma)
+            or not 3 <= ser.simetria <= 8):
         raise ValueError("figura desconocida")
+    if ficha["cerebro"]:
+        ser.cerebro.poner_pesos(ficha["cerebro"])
+    if ficha["historia"]:
+        ser.historia = [[int(edad), str(texto)] for edad, texto in ficha["historia"]][-8:]
     if "cuerpo" in ficha:
         cuerpo = [Vector2(x, y) for x, y in ficha["cuerpo"]] or [ser.posicion]
         # Si el cuerpo guardado es mas corto, los segmentos que faltan van al final

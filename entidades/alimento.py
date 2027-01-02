@@ -7,6 +7,9 @@ class Alimento:
     """Una planta: crece hasta madurar y luego puede ser absorbida."""
 
     especie = "planta"
+    camuflaje = disfraz = 0
+    en_cueva = False
+    senal = ""
 
     def __init__(self, posicion, tipo="racimo"):
         self.tipo = tipo
@@ -30,5 +33,7 @@ class Alimento:
         )
         # Flota con la corriente
         vx, vy = mundo.ambiente.corriente(*self.posicion)
-        self.posicion.x += vx * dt
-        self.posicion.y += vy * dt
+        x, y = self.posicion
+        self.posicion.update(mundo.relieve.frenar(
+            x, y, max(8, min(mundo.ancho - 8, x + vx * dt)),
+            max(8, min(mundo.alto - 8, y + vy * dt))))

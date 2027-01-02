@@ -68,9 +68,10 @@ class Eventos:
         self.activos.append(evento)
         self.anunciar(NOMBRES[tipo])
         if tipo == "plaga":
+            mundo.cepa += 1         # cada plaga es distinta de las anteriores
             for organismo in mundo.mapa_criaturas.cerca(*evento.posicion, evento.radio):
                 if evento.posicion.distance_to(organismo.posicion) < evento.radio:
-                    organismo.contagiar()
+                    organismo.contagiar(mundo.cepa)
         return evento
 
     def actualizar(self, dt, mundo):

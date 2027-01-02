@@ -18,9 +18,10 @@ class Superdepredador(Organismo):
     especie = "superdepredador"
     razas = ("leviatan",)
     agilidad = 0.5
+    vuela = True
 
-    def __init__(self, posicion, madre=None, raza=None):
-        super().__init__(posicion, madre, raza)
+    def __init__(self, posicion, madre=None, raza=None, padre=None):
+        super().__init__(posicion, madre, raza, padre)
         self.angulo_visual = math.radians(150)
         self.longevidad = ajustes.LONGEVIDAD_GIGANTE * random.uniform(0.85, 1.15)
         self.aliento = 1
@@ -80,15 +81,22 @@ class Superdepredador(Organismo):
     def vivir_en_zona(self, dt, mundo):
         return None     # nada del entorno lo afecta
 
-    def contagiar(self):
-        pass
+    def contagiar(self, cepa=1):
+        return False
+
+    def decidir(self, mundo):
+        """Su mente es antigua y simple: si tiene hambre caza, y si no, patrulla."""
+        if self.absorcion:
+            self.quedarse("absorbiendo", 0.2)
+        elif not self.buscar_comida():
+            self.explorar(mundo)
 
     def sentir(self, dt, mundo):
         self.espera_rugido -= dt
         if self.espera_rugido <= 0 and self.olidos + self.vistos:
             self.rugir(mundo)
 
-        if self.estado == "atacando":
+        if self.estado == "atacando" or (self.mando and self.mando.correr):
             self.aliento = max(0, self.aliento - dt / 4)
             self.cansado = self.cansado or self.aliento == 0
         else:
@@ -108,7 +116,10 @@ class Superdepredador(Organismo):
         self.presa_lejana = None
         if self.cansado or self.hambre < 0.3 or self.espera_mordisco > 0:
             return False
-        presa = sentidos.mas_cercano(self, self.vistos + self.olidos, "depredador")
+        # Un cazador quieto y disfrazado lo engana, salvo de muy cerca
+        presa = sentidos.mas_cercano(self, [
+            p for p in self.vistos + self.olidos if p.disfraz < 0.6
+            or p.posicion.distance_to(self.posicion) < 110], "depredador")
         if not presa:
             return False
         cerca = self.posicion.distance_to(presa.posicion) < 300
@@ -117,7 +128,10 @@ class Superdepredador(Organismo):
         self.objetivo = presa
         return True
 
-    def explorar(self, mundo):
+    def se_come(self, objeto):
+        return objeto.especie == "depredador" and self.espera_mordisco <= 0
+
+    def explorar(self, mundo, familia=()):
         """Patrulla en curvas amplias. Con hambre, rastrea a la presa mas
         cercana aunque este en la otra punta del mundo."""
         self.estado = "patrullando"
@@ -126,8 +140,8 @@ class Superdepredador(Organismo):
         if self.cansado:
             self.estado = "descansando"
             self.impulso = 0.4
-        elif self.hambre > 0.4 and mundo.depredadores:
-            presa = min(mundo.depredadores,
+        elif self.hambre > 0.4 and any(d.disfraz < 0.6 for d in mundo.depredadores):
+            presa = min((d for d in mundo.depredadores if d.disfraz < 0.6),
                         key=lambda d: d.posicion.distance_squared_to(self.posicion))
             self.estado = "rastreando"
             self.rumbo = sentidos.angulo_hacia(self, presa)
@@ -158,6 +172,7 @@ class Superdepredador(Organismo):
             return
         self.comidas += 1
         self.tragados += 1
+        self.anotar(f"Devoró {'una' if presa.raza == 'centella' else 'un'} {presa.tipo.nombre.lower()}")
         self.ondas.append(0)
         mundo.devorados += 1
         self.empezar_a_absorber(presa, ajustes.ENERGIA_POR_DEPREDADOR, mundo)
@@ -167,4 +182,6 @@ class Superdepredador(Organismo):
         if (self.comidas >= ajustes.COMIDAS_PARA_UN_HUEVO and self.energia > 60
                 and len(mundo.gigantes) + len(mundo.huevos) < ajustes.GIGANTES_MAXIMOS):
             self.comidas = 0
+            self.hijas += 1
+            self.anotar("Puso un huevo")
             mundo.poner_huevo(self.cuerpo[-1], self)

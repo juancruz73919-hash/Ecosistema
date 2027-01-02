@@ -30,6 +30,8 @@ class Sonido:
             "morir": [self._tono((nota / 2,), 1.5, 0.5, caida=0.35) for nota in NOTAS[:4]],
             "cazar": [self._tono((70, 105), 0.8, 0.9, caida=0.4)],
             "rugido": [self._tono((41, 55, 82.5), 2.6, 1, caida=0.5)],
+            "llamada": [self._tono((nota * 3,), 0.35, 0.12) for nota in NOTAS[2:6]],
+            "especie": [self._tono((261.6, 392.0, 523.3, 659.3), 2.2, 0.7)],
             "trueno": [self._estruendo(1.6, 0.7)],
             "impacto": [self._estruendo(2.6, 1)],
             "coraza": [self._tono((523.3, 740, 1108.7), 0.9, 0.5)],

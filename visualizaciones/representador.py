@@ -5,8 +5,12 @@ import pygame
 
 from configuracion import ajustes
 from configuracion.especies import DEPREDADORES, PLANTAS, PRESAS
-from visualizaciones import detalles, leviatan
+from visualizaciones import detalles, leviatan, vida
+from visualizaciones.arbol import ArbolDeEspecies
+from visualizaciones.biografia import Biografia
 from visualizaciones.camara import Camara
+from visualizaciones.cristales import Cristales
+from visualizaciones.editor import Editor
 from visualizaciones.efectos import Estelas, Fragmentos, Particulas, Polvo
 from visualizaciones.entorno import NOMBRES, Entorno
 from visualizaciones.formas import CUADROS, Formas, color_de, color_de_raza, color_vivo, evolucion_de
@@ -14,6 +18,7 @@ from visualizaciones.graficas import Graficas
 from visualizaciones.guia import Guia
 from visualizaciones.interfaz import PODERES, Panel
 from visualizaciones.luz import ACLARAR, SUMAR, Luz, atenuar, mezclar
+from visualizaciones.menu_retos import MenuRetos
 
 BLANCO = (255, 255, 255)
 
@@ -27,9 +32,15 @@ class Representador:
         self.fuente_grande = pygame.font.Font(None, 40)
         self.textos = {}            # palabras ya dibujadas
         self.entorno = Entorno()
+        self.cristales = Cristales()
         self.panel = Panel()
         self.graficas = Graficas()
         self.guia = Guia()
+        self.arbol = ArbolDeEspecies()
+        self.editor = Editor()
+        self.menu_retos = MenuRetos()
+        self.biografia = Biografia()
+        self.reto = None            # el que se esta jugando
         self.mensaje = ""           # avisos de guardar y abrir
         self.tiempo_mensaje = 0
         self.luz = Luz(pantalla)
@@ -53,6 +64,21 @@ class Representador:
         self.capa_sentidos = pygame.Surface(pantalla.get_size())
         self.camara.cambiar_tamano(pantalla.get_size())
         self.estelas = Estelas(pantalla.get_size())
+
+    # --- Ventanas: solo una abierta a la vez ---
+
+    @property
+    def ventanas(self):
+        return {"guia": self.guia, "arbol": self.arbol, "editor": self.editor,
+                "retos": self.menu_retos}
+
+    def alternar(self, nombre):
+        """Abre o cierra una ventana. Sin nombre, las cierra todas."""
+        for clave, ventana in self.ventanas.items():
+            ventana.abierta = clave == nombre and not ventana.abierta
+
+    def ventana_en(self, punto):
+        return next((v for v in self.ventanas.values() if v.contiene(punto)), None)
 
     def seleccionar(self, organismo):
         self.seleccionado = organismo
@@ -89,17 +115,22 @@ class Representador:
         self.polvo.dibujar(self.luz, camara, ambiente, dt)
         self.entorno.dibujar_nidos(mundo, self.pantalla, self.luz, camara)
         self.dibujar_lazos(visibles)
+        for hongo in self.los_visibles(mundo.hongos, 20):
+            vida.dibujar_hongo(hongo, self.pantalla, self.luz, camara)
         self.dibujar_plantas(mundo)
         if self.luz.necesita_mapa():
             self.luz.calcular_mapa(
                 self.fuentes_de_luz(mundo, visibles, luminarias), ajustes.PENUMBRA)
         self.luz.iluminar()
+        self.cristales.dibujar(mundo, self.pantalla, self.luz, camara)
         self.entorno.dibujar_huevos(mundo, self.pantalla, self.luz, camara)
         self.deformables = 70       # tope por cuadro, para cuidar la velocidad
         for organismo in visibles:
             self.dibujar_organismo(organismo)
         for luminaria in luminarias:
             self.dibujar_luminaria(luminaria)
+        for parasito in self.los_visibles(mundo.parasitos, 20):
+            vida.dibujar_parasito(parasito, self.pantalla, self.luz, camara)
         self.luz.volcar()
         for gigante in mundo.gigantes:
             if camara.ve(gigante.posicion, 900 * camara.zoom + 100):
@@ -263,6 +294,9 @@ class Representador:
         z = self.camara.zoom
         x = (organismo.posicion.x - ox) * z
         y = (organismo.posicion.y - oy) * z
+        if organismo.disfraz > 0.5:
+            self.dibujar_disfraz(organismo, x, y, z)
+            return
         radio = organismo.radio * z * detalles.latido(organismo)
         color = organismo.color
         cuadro = int(organismo.animacion * CUADROS) % CUADROS
@@ -282,8 +316,9 @@ class Representador:
                              int(radio * 2.2) + 2)
 
         if organismo.division is None:
-            imagen = self.formas.imagen(
-                organismo.forma, organismo.simetria, cuadro, radio, color, evolucion)
+            imagen = self.formas.girada(
+                organismo.forma, organismo.simetria, cuadro, radio, color, evolucion,
+                organismo.direccion)
             if (radio > 6 and self.deformables > 0
                     and (organismo.estira > 0.07 or organismo.ladeo > 0.07)):
                 self.deformables -= 1
@@ -301,6 +336,8 @@ class Representador:
                     organismo.forma, organismo.simetria, paso, radio, color, evolucion),
                     x + dx * lado, y + dy * lado, ACLARAR)
 
+        if organismo.mando:
+            self.marcar_controlada(organismo, x, y, z)
         if z >= ajustes.ZOOM_DE_DETALLES and not recien_nacido:
             detalles.adornos(organismo, self.pantalla, self.luz, x, y,
                              organismo.radio * z, color)
@@ -308,6 +345,32 @@ class Representador:
             self.dibujar_absorcion(organismo, x, y, z)
         if organismo.alerta > 0:
             self.dibujar_alerta(organismo, x, y, z)
+        if organismo.fuerza_senal > 0:
+            vida.dibujar_senal(organismo, self.pantalla, self.luz, x, y, z)
+        if organismo.division is not None and organismo.padre:
+            vida.dibujar_pareja(organismo, self.pantalla, self.luz, self.camara)
+
+    def marcar_controlada(self, organismo, x, y, z):
+        """Un anillo de flechas que apunta hacia donde va."""
+        radio = (organismo.radio * 1.9 + 4) * z
+        for i in range(4):
+            a = i * math.pi / 2 + organismo.edad * 0.8
+            pygame.draw.arc(self.pantalla, BLANCO, (x - radio, y - radio, radio * 2, radio * 2),
+                            -a - 0.9, -a, 2)
+        punta = organismo.direccion
+        puntos = [(x + math.cos(punta + d) * radio * largo, y + math.sin(punta + d) * radio * largo)
+                  for d, largo in ((-0.2, 1.1), (0, 1.4), (0.2, 1.1))]
+        pygame.draw.polygon(self.pantalla, BLANCO, puntos)
+
+    def dibujar_disfraz(self, cazador, x, y, z):
+        """Parece un loto, pero el corazon rojo que late lo delata."""
+        color = mezclar(self.colores_de_planta["loto"], cazador.color, 0.12)
+        self.luz.poner(self.formas.imagen(
+            "loto", cazador.semilla % 5, 5, (8 + cazador.radio * 0.35) * z,
+            tuple(int(c) for c in color)), x, y, ACLARAR)
+        latido = max(0, math.sin(cazador.edad * 2.2))
+        self.luz.brillar(x, y, atenuar(cazador.color, 0.25 + 0.45 * latido),
+                         int(10 * z) + 1, max(1, int(1.6 * z)))
 
     def dibujar_luminaria(self, luminaria):
         """Una chispa con cuatro puntas, unida por un hilo a su anfitriona."""
@@ -411,9 +474,9 @@ class Representador:
             x -= imagen.get_width()
         self.pantalla.blit(imagen, (x, y))
 
-    def avisar(self, texto):
+    def avisar(self, texto, cuadros=180):
         self.mensaje = texto
-        self.tiempo_mensaje = 180       # cuadros
+        self.tiempo_mensaje = cuadros
 
     def dibujar_nombres(self, mundo):
         for zona in mundo.zonas.lista:
@@ -431,7 +494,8 @@ class Representador:
                                special_flags=pygame.BLEND_RGB_MULT)
         x = 12
         for texto in (
-                f"Seres vivos: {mundo.seres_vivos()} / {ajustes.SERES_MAXIMOS}",
+                f"Seres: {mundo.seres_vivos()} / {ajustes.SERES_MAXIMOS}",
+                f"Especies: {sum(l.vivos > 0 for l in mundo.especiacion.vivas())}",
                 f"Errantes: {razas['errante']}", f"Versátiles: {razas['versatil']}",
                 f"Devotas: {razas['devota']}", f"Colosos: {razas['coloso']}",
                 f"Centellas: {razas['centella']}", f"Superdepredadores: {len(mundo.gigantes)}",
@@ -440,15 +504,15 @@ class Representador:
             x += self.fuente.size(texto)[0] + 20
         self.dibujar_reloj(mundo)
         self.escribir(
-            "Rueda: zoom    Arrastrar: mover    0: ver todo    Clic: seguir    "
-            "B: ver gigante    H: guía    P: panel    G: gráficas    S: sentidos    "
-            "M: sonido    F5: guardar    F9: abrir", 12, alto - 22)
+            self.ayuda(), 12, alto - 22)
 
         eventos = mundo.eventos
+        if self.reto:
+            self.menu_retos.dibujar_marcador(self.pantalla, self.reto, self.escribir)
         if eventos.tiempo_aviso > 0:
             fuerza = min(1, eventos.tiempo_aviso)
             claro = tuple(int(c * round(fuerza * 8) / 8) for c in (255, 235, 190))
-            self.escribir(eventos.aviso, ancho / 2, 52, claro, centro=True, grande=True)
+            self.escribir(eventos.aviso, ancho / 2, 112 if self.reto else 52, claro, centro=True, grande=True)
         if self.tiempo_mensaje > 0:
             self.tiempo_mensaje -= 1
             self.escribir(self.mensaje, ancho / 2, alto - 60, BLANCO, centro=True)
@@ -457,18 +521,44 @@ class Representador:
 
         if self.seleccionado:
             self.dibujar_ficha(mundo, self.seleccionado)
+            if not self.graficas.abiertas:
+                self.biografia.dibujar(self.pantalla, mundo, self.seleccionado, self.escribir)
         self.graficas.dibujar(self.pantalla, mundo, self.escribir, self.seleccionado)
-        activas = {"graficas"} if self.graficas.abiertas else set()
+        activas = {nombre for nombre, ventana in self.ventanas.items() if ventana.abierta}
+        if self.graficas.abiertas:
+            activas.add("graficas")
+        if self.seleccionado and self.seleccionado.mando:
+            activas.add("controlar")
         if pausado:
             activas.add("pausa")
         self.panel.dibujar(self.pantalla, self.escribir, activas)
         self.guia.dibujar(self.pantalla, self.formas, self.escribir, self.luz)
+        self.arbol.dibujar(self.pantalla, mundo, self.formas, self.escribir, self.luz)
+        self.editor.dibujar(self.pantalla, self.formas, self.escribir, self.luz)
+        self.menu_retos.dibujar(self.pantalla, self.escribir)
         self.dibujar_puntero()
+
+    def ayuda(self):
+        ser = self.seleccionado
+        if ser and ser.mando:
+            lista = ("    F: poner huevos no depende de ti" if ser.especie == "superdepredador"
+                     else "    F: dividirse" + (" (¡lista!)" if self.puede_dividirse(ser) else ""))
+            return ("WASD, flechas o clic sostenido: nadar    Mayús: correr" + lista
+                    + "    X: esconderse    Q: llamar a las demás    C: soltarla")
+        return ("Rueda: zoom   Arrastrar: mover   0: todo   Clic: seguir   C: controlar   E: especies   "
+                "N: editor   T: retos   H: guía   P: panel   G: gráficas   "
+                "M: sonido   F5/F9: guardar/abrir")
+
+    @staticmethod
+    def puede_dividirse(ser):
+        return (ser.energia >= ajustes.ENERGIA_PARA_DIVIDIRSE and ser.espera_division <= 0
+                and ser.tamano >= 1 and ser.division is None)
 
     def dibujar_puntero(self):
         """Con un poder elegido, un anillo muestra donde se usara."""
         raton = pygame.mouse.get_pos()
-        if self.panel.herramienta == "mirar" or self.panel.contiene(raton):
+        if (self.panel.herramienta == "mirar" or self.panel.contiene(raton)
+                or self.ventana_en(raton)):
             return
         color = next(c for n, _, c in PODERES if n == self.panel.herramienta)
         radio = {"remolino": 210, "lluvia": 330, "tormenta": 340, "plaga": 90,
@@ -480,7 +570,8 @@ class Representador:
         """Lo que siente y lo que heredo el ser vivo elegido."""
         self.pantalla.fill((48, 48, 52), (4, 36, 300, 176),
                            special_flags=pygame.BLEND_RGB_MULT)
-        self.escribir(f"{ser.tipo.nombre} de la generación {ser.generacion}", 12, 42, BLANCO)
+        nombre = ser.linaje.nombre if ser.linaje else ser.tipo.nombre
+        self.escribir(f"{nombre} de la generación {ser.generacion}", 12, 42, BLANCO)
         self.dibujar_barra("Vida", ser.vida / ajustes.VIDA_MAXIMA, ajustes.COLOR_PELIGRO, 62)
         self.dibujar_barra("Energía", ser.energia / ajustes.ENERGIA_MAXIMA,
                            ajustes.COLOR_PLANTA, 80)
@@ -488,17 +579,18 @@ class Representador:
             self.dibujar_barra("Miedo", ser.miedo, BLANCO, 98)
         else:
             self.dibujar_barra("Aliento", ser.aliento, ajustes.COLOR_VISTA, 98)
-        self.escribir(f"Olfato: {ser.rango_olfato:.0f}    Vista: {ser.rango_visual:.0f}", 12, 118)
+        self.escribir(f"Olfato: {ser.rango_olfato:.0f}    Vista: {ser.rango_visual:.0f}    "
+                      f"Sigilo: {ser.sigilo:.0%}", 12, 118)
         if ser.especie == "superdepredador":
             self.escribir(f"Depredadores devorados: {ser.tragados}", 12, 136)
             faltan = max(0, ajustes.COMIDAS_PARA_UN_HUEVO - ser.comidas)
             self.escribir(f"Comidas para poner un huevo: {faltan}", 12, 154)
         else:
-            self.escribir(f"Resiste veneno: {ser.resistencia_toxica:.0%}    "
-                          f"calor: {ser.resistencia_calor:.0%}", 12, 136)
+            self.escribir(f"Veneno: {ser.resistencia_toxica:.0%}   Calor: "
+                          f"{ser.resistencia_calor:.0%}   Defensas: {ser.defensas:.0%}", 12, 136)
             lazos = [texto for texto, tiene in (
-                ("enferma", ser.infeccion > 0), ("con nido", ser.nido),
-                ("con luminaria", ser.simbionte)) if tiene]
+                ("enferma", ser.infeccion > 0), ("con parásito", ser.parasito),
+                ("con nido", ser.nido), ("con luminaria", ser.simbionte)) if tiene][:2]
             if ser.raza in PRESAS:
                 come = ", ".join(PLANTAS[tipo].nombre.lower() for tipo in ser.tipo.dieta)
                 self.escribir("Come: " + ("todas las plantas" if len(ser.tipo.dieta) ==
@@ -506,7 +598,7 @@ class Representador:
             else:
                 self.escribir(DEPREDADORES[ser.raza].descripcion, 12, 154)
             if lazos:
-                self.escribir(", ".join(lazos), 296, 42, ajustes.COLOR_LUMINARIA, derecha=True)
+                self.escribir(", ".join(lazos), 296, 190, ajustes.COLOR_LUMINARIA, derecha=True)
         self.escribir(f"Estado: {ser.estado}", 12, 172)
         self.escribir(f"Edad: {ser.edad:.0f} s", 12, 190)
 
